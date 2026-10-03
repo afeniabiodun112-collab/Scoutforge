@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: scoutier
+    runtime: node
+    rootDir: backend
+    buildCommand: "npm install && cd ../frontend && npm install && npm run build && cp -r out ../backend/public"
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: false
+      - key: TRIAL_DAYS
+        value: "7"
+      - key: TRIAL_DAILY_LIMIT
+        value: "300"
+      - key: ELITE_DAILY_LIMIT
+        value: "1000"
+      - key: YEARLY_PRICE_NGN
+        value: "10000"
+      - key: MONTHLY_PRICE_NGN
+        value: "1500"
