@@ -134,7 +134,7 @@ export default function AppShell({ children, back, title, subtitle, searchSlot, 
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur">
+      <header className="sticky z-40 border-b border-line bg-surface/95 backdrop-blur" style={{ top: "var(--safe-top, 0px)" }}>
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           {back ? (
             <div className="min-w-0">

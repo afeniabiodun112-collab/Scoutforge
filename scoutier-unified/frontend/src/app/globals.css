@@ -37,3 +37,16 @@ body { @apply bg-bg font-sans text-ink antialiased; min-height: 100vh; }
 .scroll-thin::-webkit-scrollbar-thumb { background: rgb(var(--c-line)); border-radius: 3px; }
 .glow { background: radial-gradient(60% 50% at 50% 0%, rgb(var(--c-accent) / .18), transparent 70%); }
 .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+
+/* PWA fullscreen safe areas (notch / home bar) */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+html, body { height: 100%; }
+body { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
+
+/* When installed as fullscreen PWA, hide browser chrome */
+@media (display-mode: fullscreen) {
+  .hide-in-pwa { display: none !important; }
+}

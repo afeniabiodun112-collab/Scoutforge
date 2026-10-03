@@ -1,16 +1,19 @@
 {
-  "name": "Scoutier",
-  "short_name": "Scoutier",
+  "name": "Scoutforge",
+  "short_name": "Scoutforge",
   "description": "Personalised email outreach at scale",
   "start_url": "/dashboard/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#090d12",
   "theme_color": "#090d12",
   "orientation": "portrait-primary",
+  "categories": ["productivity", "business"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
-  ]
+  ],
+  "screenshots": [],
+  "prefer_related_applications": false
 }

@@ -131,7 +131,9 @@ function Dashboard() {
   const subjectRef = useRef(null); const bodyRef = useRef(null); const fileRef = useRef(null);
   const itemsRef = useRef(items); itemsRef.current = items;
   const cfgRef = useRef({}); cfgRef.current = { from, to, delay, rot };
-  const auto = useRef({ timer: null, idx: 0, since: 0, wake: null });
+  // Auto-Scout runs entirely off refs so React re-renders (from visibility change
+  // refreshing user stats) never cancel the timer or reset the index.
+  const auto = useRef({ timer: null, idx: 0, since: 0, wake: null, running: false, paused: false });
 
   /* ---- load + persist ---- */
   const loadServer = useCallback(() => {
@@ -261,29 +263,54 @@ function Dashboard() {
     api('/campaign/mark', { method: 'POST', body: { index: i, status: 'pending' } }).then((r) => setUser(r.user)).catch(() => {});
   }
   function stopAuto() {
-    clearTimeout(auto.current.timer); auto.current.timer = null; setAutoOn(false); setPaused(false);
-    try { auto.current.wake?.release(); } catch {} auto.current.wake = null;
+    clearTimeout(auto.current.timer);
+    auto.current.timer = null;
+    auto.current.running = false;
+    auto.current.paused = false;
+    try { auto.current.wake?.release(); } catch {}
+    auto.current.wake = null;
+    setAutoOn(false);
+    setPaused(false);
   }
   function tick() {
-    const c = cfgRef.current; const list = itemsRef.current;
+    if (!auto.current.running) return; // stopped externally
+    const c = cfgRef.current;
+    const list = itemsRef.current; // always current via ref
     const end = Math.min(Number(c.to) || list.length, list.length);
     let i = auto.current.idx;
-    while (i < end && list[i].status === 'sent') i++;
+    while (i < end && list[i] && list[i].status === 'sent') i++;
     if (i >= end) { stopAuto(); toast('Auto-Scout finished'); return; }
-    if (c.rot.on && auto.current.since >= c.rot.every) { clearTimeout(auto.current.timer); setPaused(true); return; }
-    auto.current.idx = i + 1; auto.current.since += 1;
+    if (c.rot.on && auto.current.since >= c.rot.every) {
+      clearTimeout(auto.current.timer);
+      auto.current.paused = true;
+      setPaused(true);
+      return;
+    }
+    auto.current.idx = i + 1;
+    auto.current.since += 1;
     openItem(i);
+    // Use a named reference so the timer callback is always the latest tick
     auto.current.timer = setTimeout(tick, Math.max(1, Number(c.delay) || 3) * 1000);
   }
   async function startAuto() {
     if (!items.length) return toast('Generate your email links first', 'error');
     if (!pending) return toast('Nothing pending to open', 'error');
     const f = Math.max(1, Number(from) || 1);
-    auto.current.idx = f - 1; auto.current.since = 0; setAutoOn(true); setPaused(false);
+    auto.current.idx = f - 1;
+    auto.current.since = 0;
+    auto.current.running = true;
+    auto.current.paused = false;
+    setAutoOn(true);
+    setPaused(false);
     try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
     tick();
   }
-  const resumeAuto = () => { auto.current.since = 0; setPaused(false); tick(); };
+  const resumeAuto = () => {
+    auto.current.since = 0;
+    auto.current.paused = false;
+    setPaused(false);
+    tick();
+  };
 
   /* ---- list actions ---- */
   async function bulk(action) {
@@ -323,7 +350,8 @@ function Dashboard() {
 
   const filtered = items.map((it, i) => ({ ...it, i })).filter((it) => filter === 'all' || (filter === 'sent' ? it.status === 'sent' : it.status === 'pending'));
 
-  const limitReached = used >= limit;
+  const isUnlimited = user.usage?.isUnlimited;
+  const limitReached = !isUnlimited && used >= limit;
 
   return (
     <div className="space-y-4 pb-6">
@@ -339,8 +367,8 @@ function Dashboard() {
       {tab === 'analytics' && (
         <div className="space-y-4">
           <Card icon={BarChart3} title="Today">
-            <div className="mb-1.5 flex justify-between text-sm"><span className="text-muted">Daily limit used</span><span className="font-semibold">{used} / {limit}</span></div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.min(100, (used / limit) * 100)}%` }} /></div>
+            <div className="mb-1.5 flex justify-between text-sm"><span className="text-muted">Daily limit used</span><span className="font-semibold">{used} {isUnlimited ? '/ Unlimited' : `/ ${limit}`}</span></div>
+            <div className="h-2.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-accent transition-all" style={{ width: isUnlimited ? '100%' : `${Math.min(100, (used / limit) * 100)}%` }} /></div>
           </Card>
           <div className="grid grid-cols-3 gap-3">
             {[[user.usage.totalSent, 'Total opened'], [user.usage.daysActive, 'Days active'], [items.length, 'In campaign']].map(([n, l]) => (

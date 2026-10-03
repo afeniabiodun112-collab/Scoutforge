@@ -24,12 +24,12 @@ module.exports = {
   limits: {
     trial: Number(process.env.TRIAL_DAILY_LIMIT) || 300,
     expired: Number(process.env.EXPIRED_DAILY_LIMIT) || 50,
-    elite: Number(process.env.ELITE_DAILY_LIMIT) || 1000,
+    elite: 999999, // unlimited — no env override needed
   },
   templateLimits: { trial: 2, expired: 2, elite: 20 },
   prices: {
     yearly: Number(process.env.YEARLY_PRICE_NGN) || 10000,
-    monthly: Number(process.env.MONTHLY_PRICE_NGN) || 1500,
+    monthly: Number(process.env.MONTHLY_PRICE_NGN) || 1000, // ₦1,000/month
   },
   paystackSecret: process.env.PAYSTACK_SECRET_KEY || '',
   requireVerified: process.env.REQUIRE_EMAIL_VERIFICATION === 'true',

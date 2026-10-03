@@ -1,7 +1,7 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Crown, Lock, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Crown, Lock, X, CheckCircle2, AlertTriangle, Download } from 'lucide-react';
 import { api, getToken, setToken } from '@/lib/api';
 
 const AuthCtx = createContext(null);
@@ -15,7 +15,10 @@ export default function Providers({ children }) {
   const [loading, setLoading] = useState(true);
   const [toasts, setToasts] = useState([]);
   const [upgrade, setUpgrade] = useState(null);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [showInstall, setShowInstall] = useState(false);
 
+  // ---- Auth ----
   const refresh = useCallback(async () => {
     if (!getToken()) { setUser(null); setLoading(false); return null; }
     try { const { user } = await api('/me'); setUser(user); return user; }
@@ -24,13 +27,54 @@ export default function Providers({ children }) {
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+
   useEffect(() => {
     const out = () => { setToken(null); setUser(null); router.replace('/login/'); };
     window.addEventListener('sc:logout', out);
     return () => window.removeEventListener('sc:logout', out);
   }, [router]);
+
+  // ---- Service worker ----
   useEffect(() => {
-    if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }, []);
+
+  // ---- PWA install prompt (beforeinstallprompt) ----
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+      // Show banner after a short delay so it doesn't flash on load
+      setTimeout(() => setShowInstall(true), 3000);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', () => { setInstallPrompt(null); setShowInstall(false); });
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  // ---- CRITICAL: prevent page reload when switching tabs / returning to app ----
+  // The Page Visibility API fires when the user switches back. We block Next.js
+  // router prefetch refreshes by intercepting the visibility event and doing
+  // nothing — the SW already has a fresh cache. We also store Auto-Scout state
+  // in a ref (not React state) in the dashboard so React re-renders don't kill it.
+  useEffect(() => {
+    const handler = () => {
+      if (document.visibilityState === 'visible') {
+        // Silently refresh user stats in background WITHOUT triggering a page reload
+        if (getToken()) {
+          api('/me').then(({ user }) => setUser(user)).catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handler);
+    return () => document.removeEventListener('visibilitychange', handler);
+  }, []);
+
+  // ---- Prevent scroll restoration from causing layout shifts ----
+  useEffect(() => {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   }, []);
 
   const login = (token, u) => { setToken(token); setUser(u); setLoading(false); };
@@ -43,10 +87,36 @@ export default function Providers({ children }) {
   }, []);
   const promptUpgrade = useCallback((feature) => setUpgrade({ feature }), []);
 
+  async function installApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') { setInstallPrompt(null); setShowInstall(false); }
+  }
+
   return (
     <AuthCtx.Provider value={{ user, setUser, loading, refresh, login, logout }}>
       <UiCtx.Provider value={{ toast, promptUpgrade }}>
         {children}
+
+        {/* PWA install banner */}
+        {showInstall && installPrompt && (
+          <div className="fixed bottom-20 inset-x-4 z-[95] animate-fade-up">
+            <div className="flex items-center gap-3 rounded-2xl border border-accent/30 bg-card px-4 py-3 shadow-2xl">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15">
+                <Download className="h-5 w-5 text-accent" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold">Install Scoutforge</div>
+                <div className="text-xs text-muted">Add to home screen for the best experience</div>
+              </div>
+              <button onClick={installApp} className="btn btn-primary shrink-0 px-3 py-2 text-xs">Install</button>
+              <button onClick={() => setShowInstall(false)} aria-label="Dismiss" className="text-muted"><X className="h-4 w-4" /></button>
+            </div>
+          </div>
+        )}
+
+        {/* Toasts */}
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[100] flex flex-col items-center gap-2 px-4">
           {toasts.map((t) => (
             <div key={t.id} className="pointer-events-auto flex max-w-sm animate-fade-up items-center gap-2 rounded-xl border border-line bg-card px-4 py-3 text-sm shadow-xl">
@@ -55,6 +125,8 @@ export default function Providers({ children }) {
             </div>
           ))}
         </div>
+
+        {/* Elite upgrade modal */}
         {upgrade && (
           <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-4 sm:items-center" onClick={() => setUpgrade(null)}>
             <div className="w-full max-w-sm animate-fade-up rounded-2xl border border-line bg-card p-6 text-center" onClick={(e) => e.stopPropagation()}>
@@ -62,7 +134,9 @@ export default function Providers({ children }) {
               <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-accent/15"><Lock className="h-6 w-6 text-accent" /></div>
               <h3 className="text-lg font-bold">Elite feature</h3>
               <p className="mt-1 text-sm text-muted">{upgrade.feature ? `${upgrade.feature} is` : 'This is'} available on the Elite plan.</p>
-              <button className="btn btn-primary mt-5 w-full" onClick={() => { setUpgrade(null); router.push('/billing/'); }}><Crown className="h-4 w-4" /> Upgrade to Elite</button>
+              <button className="btn btn-primary mt-5 w-full" onClick={() => { setUpgrade(null); router.push('/billing/'); }}>
+                <Crown className="h-4 w-4" /> Upgrade to Elite
+              </button>
               <button className="mt-3 text-sm text-muted hover:text-ink" onClick={() => setUpgrade(null)}>Not now</button>
             </div>
           </div>

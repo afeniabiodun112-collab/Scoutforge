@@ -59,7 +59,7 @@ function Billing() {
       <section className="card">
         <div className="mb-4 flex items-center gap-2.5 text-xl font-bold"><BarChart3 className="h-5 w-5 text-accent" /> Usage Statistics</div>
         <div className="grid grid-cols-3 gap-3">
-          {[[u.emailsToday, 'Emails Today'], [u.dailyLimit, 'Daily Limit'], [u.daysActive, 'Days Active']].map(([n, l]) => (
+          {[[u.emailsToday, 'Emails Today'], [u.isUnlimited ? '∞' : u.dailyLimit, 'Daily Limit'], [u.daysActive, 'Days Active']].map(([n, l]) => (
             <div key={l} className="rounded-2xl bg-surface p-3 text-center"><div className="text-3xl font-extrabold">{n}</div><div className="mt-1 text-sm text-muted">{l}</div></div>))}
         </div>
       </section>

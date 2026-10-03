@@ -16,7 +16,7 @@ const FEATURES = [
 ];
 const PLANS = [
   { name: 'Free Trial', price: null, note: '7-day trial, no card', limit: '300 emails / day', elite: false, features: ['Basic personalisation · {name} and {website}', 'Manual send from your email app', 'Auto-Scout', 'Email extraction and deduplication tools', '2 saved templates', '31-day access to upload history'] },
-  { name: 'Elite', price: 10000, note: 'yearly · best value', limit: '1,000 emails / day', elite: true, features: ['Everything in trial plus:', 'Higher daily limit', 'URL scouting', 'Smart File Upload', 'AI writing tools and subject analysis', 'Preview and test email', 'Global email search', 'Save up to 50 campaigns', 'Status filters (sent / pending)', 'Share lists with other Elite members'] },
+  { name: 'Elite', price: 1000, note: '₦1,000/month · best value', limit: 'Unlimited emails / day', elite: true, features: ['Everything in trial plus:', 'Higher daily limit', 'URL scouting', 'Smart File Upload', 'AI writing tools and subject analysis', 'Preview and test email', 'Global email search', 'Save up to 50 campaigns', 'Status filters (sent / pending)', 'Share lists with other Elite members'] },
 ];
 
 export default function LandingPage() {

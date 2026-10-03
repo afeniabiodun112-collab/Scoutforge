@@ -10,7 +10,6 @@ function tierOf(u) {
   return 'expired';
 }
 const dailyLimit = (u) => cfg.limits[tierOf(u)];
-// Mutates: call u.save() afterwards.
 function rollover(u) {
   const t = todayStr();
   if (u.usageDate !== t) { u.usageDate = t; u.emailsToday = 0; }
@@ -20,6 +19,8 @@ const daysUntil = (d) => (d ? Math.max(0, Math.ceil((d.getTime() - Date.now()) /
 
 function publicUser(u) {
   const tier = tierOf(u);
+  const rawLimit = cfg.limits[tier];
+  const isUnlimited = rawLimit >= 999999;
   const used = u.usageDate === todayStr() ? u.emailsToday : 0;
   return {
     id: u._id,
@@ -34,7 +35,13 @@ function publicUser(u) {
       eliteDaysLeft: tier === 'elite' ? daysUntil(u.eliteEndsAt) : 0,
       eliteEndsAt: u.eliteEndsAt || null,
     },
-    usage: { emailsToday: used, dailyLimit: cfg.limits[tier], totalSent: u.totalSent || 0, daysActive: u.daysActive || 0 },
+    usage: {
+      emailsToday: used,
+      dailyLimit: rawLimit,
+      isUnlimited,
+      totalSent: u.totalSent || 0,
+      daysActive: u.daysActive || 0,
+    },
     templateLimit: cfg.templateLimits[tier],
   };
 }
