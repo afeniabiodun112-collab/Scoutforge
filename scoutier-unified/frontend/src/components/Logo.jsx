@@ -11,7 +11,7 @@ export function LogoMark({ size = 32 }) {
 export default function Logo({ href = '/', className = '' }) {
   return (
     <Link href={href} className={`inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight ${className}`}>
-      <LogoMark /> Scoutier
+      <LogoMark /> Scoutforge
     </Link>
   );
 }

@@ -23,7 +23,7 @@ async function assertPublic(url) {
 }
 async function fetchText(url, hops = 0) {
   const u = await assertPublic(url);
-  const res = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ScoutierBot/1.0)', accept: 'text/html' } });
+  const res = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; ScoutforgeBot/1.0)', accept: 'text/html' } });
   if ([301, 302, 303, 307, 308].includes(res.status)) {
     const loc = res.headers.get('location');
     if (!loc || hops >= 3) throw new Error('Too many redirects');

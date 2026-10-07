@@ -5,7 +5,7 @@ export default function RefundPage() {
     <StaticPage title="Refund Policy" updated="October 2026">
       <p>This is a template. Adjust it to match the policy you actually intend to offer.</p>
       <h2>Free trial</h2>
-      <p>Try Scoutier free before paying. No card is needed to start.</p>
+      <p>Try Scoutforge free before paying. No card is needed to start.</p>
       <h2>Elite plans</h2>
       <p>Elite is prepaid and does not renew automatically. If something is wrong with a payment (for example a duplicate charge, or Elite not activating), <a href="/contact/">contact us</a> within 7 days with your payment reference and we will fix it or refund you.</p>
       <h2>Not covered</h2>

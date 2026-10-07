@@ -7,9 +7,9 @@ import Footer from '@/components/Footer';
 const FEATURES = [
   [Send, 'text-ok', 'Fast Mail Send', 'Paste your contacts, write once with {name} and {website} tags, and generate a personalised link for every recipient in seconds.'],
   [Zap, 'text-warn', 'Auto-Scout', 'Opens emails in your app on a timer. Set the delay, click start, and walk away. No third-party sending accounts needed.'],
-  [Globe, 'text-accent', 'URL Scouting', 'Enter website URLs and Scoutier reads the public pages to collect contact emails. Each email gets the right website tag automatically.'],
+  [Globe, 'text-accent', 'URL Scouting', 'Enter website URLs and Scoutforge reads the public pages to collect contact emails. Each email gets the right website tag automatically.'],
   [Shuffle, 'text-accent', 'Multi-Message Generation', 'Rotate different subject lines and messages across your list so consecutive emails never look identical.'],
-  [FileUp, 'text-warn', 'Smart File Upload', 'Drop in a CSV, TXT or Excel file. Scoutier extracts, deduplicates and validates the addresses.'],
+  [FileUp, 'text-warn', 'Smart File Upload', 'Drop in a CSV, TXT or Excel file. Scoutforge extracts, deduplicates and validates the addresses.'],
   [Share2, 'text-ok', 'Share Lists (Elite)', 'Send a curated list directly to another Elite member. They can import it in one click. Lists expire after 5 days for security.'],
   [BarChart3, 'text-accent', 'Live Dashboard', 'Campaign progress, daily usage and total outreach at a glance. See what is sent and what is still pending.'],
   [Shield, 'text-ok', 'AI Writing Tools (Elite)', 'Grammar check, spam trigger scan, subject analyser and message rephrasing — all on your message before you generate links.'],
@@ -40,7 +40,7 @@ export default function LandingPage() {
             Personalised email outreach.<br /><span className="text-accent">At scale.</span>
           </h1>
           <p className="mx-auto mt-6 max-w-xl text-lg text-muted">
-            Write once. Scoutier personalises every email with the recipient's name and website,
+            Write once. Scoutforge personalises every email with the recipient's name and website,
             then opens each one in your own email app so you stay in control of your sending reputation.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -57,10 +57,10 @@ export default function LandingPage() {
       <section className="mx-auto max-w-3xl px-5 py-16">
         <h2 className="mb-10 text-center text-3xl font-extrabold">How it works</h2>
         <div className="space-y-6">
-          {[['1. Paste your contacts', 'Drop in emails from any source. Scoutier cleans, deduplicates and validates them instantly.'],
+          {[['1. Paste your contacts', 'Drop in emails from any source. Scoutforge cleans, deduplicates and validates them instantly.'],
             ['2. Write your message once', 'Use {name} and {website} to personalise. Add alternatives for Multi-Message rotation.'],
             ['3. Generate personalised links', 'One click creates a mailto link for every recipient with their own subject and body.'],
-            ['4. Let Auto-Scout do the rest', 'Set a delay and Scoutier opens each email in your app on a timer while you do other things.'],
+            ['4. Let Auto-Scout do the rest', 'Set a delay and Scoutforge opens each email in your app on a timer while you do other things.'],
           ].map(([title, body]) => (
             <div key={title} className="card flex items-start gap-4">
               <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 font-bold text-accent">{title[0]}</span>

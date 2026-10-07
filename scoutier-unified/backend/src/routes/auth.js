@@ -34,7 +34,7 @@ router.post('/signup', limiter, wrap(async (req, res) => {
   });
   rollover(user); await user.save();
   mailer.sendVerification(user, token); // don't block signup on email delivery
-  await Notification.create({ user: user._id, title: 'Welcome to Scoutier', body: `Your ${cfg.trialDays}-day free trial has started.` });
+  await Notification.create({ user: user._id, title: 'Welcome to Scoutforge', body: `Your ${cfg.trialDays}-day free trial has started.` });
   if (referrer) await Notification.create({ user: referrer._id, title: 'New referral', body: `${name.split(' ')[0]} joined with your link.` });
   res.status(201).json({ token: signToken(user), user: publicUser(user) });
 }));

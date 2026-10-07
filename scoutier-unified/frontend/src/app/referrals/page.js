@@ -15,8 +15,8 @@ function Referrals() {
   if (!d) return <div className="flex justify-center py-20"><Spinner className="h-6 w-6 text-accent" /></div>;
 
   const copy = async (what, text) => { if (await copyText(text)) { setCopied(what); setTimeout(() => setCopied(''), 1800); } };
-  const msg = `Join me on Scoutier and start a free trial: ${d.link}`;
-  const share = () => (navigator.share ? navigator.share({ title: 'Scoutier', text: msg, url: d.link }).catch(() => {}) : window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank'));
+  const msg = `Join me on Scoutforge and start a free trial: ${d.link}`;
+  const share = () => (navigator.share ? navigator.share({ title: 'Scoutforge', text: msg, url: d.link }).catch(() => {}) : window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank'));
 
   return (
     <div className="space-y-4 pb-4">

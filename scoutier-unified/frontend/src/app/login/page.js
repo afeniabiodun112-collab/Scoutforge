@@ -27,7 +27,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to continue your campaigns." footer={<>New to Scoutier? <Link href="/signup/" className="font-semibold text-accent hover:underline">Create a free account</Link></>}>
+    <AuthLayout title="Welcome back" subtitle="Sign in to continue your campaigns." footer={<>New to Scoutforge? <Link href="/signup/" className="font-semibold text-accent hover:underline">Create a free account</Link></>}>
       <form onSubmit={submit} className="space-y-4">
         {error && <div className="rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</div>}
         <div>

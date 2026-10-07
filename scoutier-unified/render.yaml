@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: scoutier
+    name: scoutforge
     runtime: node
     rootDir: backend
     buildCommand: "npm install && cd ../frontend && npm install && npm run build && cp -r out ../backend/public"

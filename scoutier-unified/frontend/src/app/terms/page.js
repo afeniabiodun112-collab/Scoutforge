@@ -4,7 +4,7 @@ export default function TermsPage() {
   return (
     <StaticPage title="Terms of Service" updated="October 2026">
       <p>These terms are a starting template. Have them reviewed by a lawyer before launch.</p>
-      <h2>Using Scoutier</h2>
+      <h2>Using Scoutforge</h2>
       <p>You must be old enough to form a binding contract and provide accurate account details. You are responsible for activity on your account and for keeping your password safe.</p>
       <h2>Acceptable use</h2>
       <ul>
@@ -18,7 +18,7 @@ export default function TermsPage() {
       <h2>Your content</h2>
       <p>You keep ownership of your lists and messages. You give us permission to store and process them to provide the service.</p>
       <h2>No guarantees about delivery</h2>
-      <p>Because emails are sent from your own account, delivery depends on your email provider and the recipients’ servers. “Sent” in Scoutier means a link was opened, not that an email was delivered or read.</p>
+      <p>Because emails are sent from your own account, delivery depends on your email provider and the recipients’ servers. “Sent” in Scoutforge means a link was opened, not that an email was delivered or read.</p>
       <h2>Liability</h2>
       <p>The service is provided “as is”. To the extent the law allows, we are not liable for indirect losses, lost profits or deliverability issues.</p>
       <h2>Contact</h2>

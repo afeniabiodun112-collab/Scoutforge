@@ -1,4 +1,4 @@
-# Scoutier — personalised email outreach
+# Scoutforge — personalised email outreach
 
 Full-stack app with a Node.js/Express/MongoDB backend (Render) and a Next.js static-export frontend (Cloudflare Pages).
 
@@ -22,7 +22,7 @@ Full-stack app with a Node.js/Express/MongoDB backend (Render) and a Next.js sta
 ## Monorepo layout
 
 ```
-scoutier/
+scoutforge/
 ├── backend/          # Express API
 │   ├── server.js
 │   ├── src/
@@ -47,7 +47,7 @@ scoutier/
 ## First-time setup
 
 ### 1. MongoDB Atlas
-Create a free M0 cluster. In Database Access add a user with read/write to the `scoutier` database. In Network Access allow `0.0.0.0/0` (or the Render IP range). Copy the connection string.
+Create a free M0 cluster. In Database Access add a user with read/write to the `scoutforge` database. In Network Access allow `0.0.0.0/0` (or the Render IP range). Copy the connection string.
 
 ### 2. Resend
 Sign up at resend.com. Add and verify your domain. Create an API key. Pick a sender address like `no-reply@yourdomain.com`.
@@ -55,7 +55,7 @@ Sign up at resend.com. Add and verify your domain. Create an API key. Pick a sen
 ### 3. Clone and push to GitHub
 ```bash
 git init
-git remote add origin https://github.com/yourname/scoutier.git
+git remote add origin https://github.com/yourname/scoutforge.git
 git add .
 git commit -m "initial"
 git push -u origin main
@@ -65,7 +65,7 @@ git push -u origin main
 - Import the repo at dashboard.render.com
 - Render reads `render.yaml` and creates a Web Service from the `backend/` folder
 - Set every env var marked `sync: false` in the YAML (see `backend/.env.example`)
-- Copy the service URL (`https://scoutier-api.onrender.com`) for the next step
+- Copy the service URL (`https://scoutforge-api.onrender.com`) for the next step
 
 ### 5. Deploy the frontend to Cloudflare Pages
 - Pages → Create application → Connect to Git → pick the repo
@@ -75,7 +75,7 @@ git push -u origin main
   - Build output directory: `out`
 - Environment variables (Production):
   - `NEXT_PUBLIC_API_URL` = your Render service URL (no trailing slash)
-  - `NEXT_PUBLIC_SITE_URL` = your Pages URL (e.g. `https://scoutier.pages.dev`)
+  - `NEXT_PUBLIC_SITE_URL` = your Pages URL (e.g. `https://scoutforge.pages.dev`)
 
 ### 6. Go back to Render and set `FRONTEND_URL`
 Now that you have the Pages URL, set `FRONTEND_URL` in Render to the same value. Redeploy the backend.
@@ -91,7 +91,7 @@ Now that you have the Pages URL, set `FRONTEND_URL` in Render to the same value.
 | `JWT_SECRET` | ✅ | Random 64+ char string (Render can generate) |
 | `FRONTEND_URL` | ✅ | Your Cloudflare Pages URL |
 | `RESEND_API_KEY` | ✅ | From resend.com |
-| `RESEND_FROM_EMAIL` | ✅ | Verified sender, e.g. `Scoutier <no-reply@yourdomain.com>` |
+| `RESEND_FROM_EMAIL` | ✅ | Verified sender, e.g. `Scoutforge <no-reply@yourdomain.com>` |
 | `ADMIN_EMAIL` | optional | Where feedback & contact form messages are forwarded |
 | `PAYSTACK_SECRET_KEY` | optional | Enables in-app Naira payments |
 | `REQUIRE_EMAIL_VERIFICATION` | optional | `true` to block login until email is confirmed |

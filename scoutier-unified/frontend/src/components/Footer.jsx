@@ -19,7 +19,7 @@ export default function Footer() {
       <div className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full border border-ok/30 bg-ok/10 px-4 py-2 text-xs font-medium text-ok">
         <ShieldCheck className="h-4 w-4" /> Your data stays private and encrypted
       </div>
-      <p className="mt-4 text-xs text-muted">&copy; {new Date().getFullYear()} Scoutier</p>
+      <p className="mt-4 text-xs text-muted">&copy; {new Date().getFullYear()} Scoutforge</p>
     </footer>
   );
 }

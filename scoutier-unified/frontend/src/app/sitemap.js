@@ -1,0 +1,1 @@
+export default function sitemap(){const b='https://scoutforge.onrender.com';return ['', '/faq/', '/privacy/', '/terms/', '/contact/'].map((p,i)=>({url:b+p,changeFrequency:i?'monthly':'weekly',priority:i?0.5:1}));}

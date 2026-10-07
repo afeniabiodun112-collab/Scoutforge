@@ -43,7 +43,7 @@ function SignupForm() {
       <AuthLayout title="Check your inbox" subtitle={`We sent a confirmation link to ${form.email}.`}>
         <div className="card text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-accent/15"><MailCheck className="h-7 w-7 text-accent" /></div>
-          <p className="text-sm text-muted">Confirm your email to secure your account. You can start using Scoutier right away. Your free trial has begun.</p>
+          <p className="text-sm text-muted">Confirm your email to secure your account. You can start using Scoutforge right away. Your free trial has begun.</p>
           <button onClick={() => router.replace('/dashboard/')} className="btn btn-primary mt-5 w-full">Go to dashboard</button>
         </div>
       </AuthLayout>

@@ -329,7 +329,7 @@ function Dashboard() {
   function openItem(i, { auto = false } = {}) {
     const it = itemsRef.current[i]; if (!it) return;
     // Auto-Scout is one-at-a-time. Opening the external mail app pauses the scout;
-    // the next item is released automatically only after Scoutier detects that the
+    // the next item is released automatically only after Scoutforge detects that the
     // dashboard became active again. We never pre-mark future emails.
     if (auto) {
       auto.current.waitingIndex = i;
@@ -467,7 +467,7 @@ function Dashboard() {
   };
   const exportCsv = () => {
     setMenu(false);
-    download('scoutier-campaign.csv', 'email,name,website,status\n' + items.map((i) => [i.email, i.name, i.website, i.status === 'sent' ? 'opened' : 'not opened'].join(',')).join('\n'));
+    download('scoutforge-campaign.csv', 'email,name,website,status\n' + items.map((i) => [i.email, i.name, i.website, i.status === 'sent' ? 'opened' : 'not opened'].join(',')).join('\n'));
   };
 
   /* ---- Elite writing tools ---- */
@@ -675,7 +675,7 @@ function Dashboard() {
 
           <div className="rounded-2xl border border-line p-4">
             <div className="flex items-center justify-between"><span className="font-semibold">Sender Rotation</span><Toggle on={rot.on} disabled={lock} onChange={(v) => setRot({ ...rot, on: v })} label="Sender rotation" /></div>
-            <p className="mt-1.5 text-sm text-muted">You change the account in your email app. Scoutier only counts when to move on.</p>
+            <p className="mt-1.5 text-sm text-muted">You change the account in your email app. Scoutforge only counts when to move on.</p>
             {rot.on && <div className="mt-3 flex items-center gap-2 text-sm"><span className="text-muted">Switch account every</span>
               <input type="number" min={1} max={500} disabled={lock} value={rot.every} onChange={(e) => setRot({ ...rot, every: Math.max(1, Number(e.target.value) || 1) })} className="input w-20 px-2 py-1.5 text-center" /><span className="text-muted">emails</span></div>}
           </div>
@@ -715,7 +715,7 @@ function Dashboard() {
             {autoOn && !paused && auto.current.waitingIndex !== null && (
               <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-accent"><Send className="h-4 w-4" /> Waiting for your return</div>
-                <p className="mt-1 text-muted">Finish the current email in Gmail and return to Scoutier. Auto-Scout will detect your return and then continue with the next email.</p>
+                <p className="mt-1 text-muted">Finish the current email in Gmail and return to Scoutforge. Auto-Scout will detect your return and then continue with the next email.</p>
               </div>)}
             {paused && (
               <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">

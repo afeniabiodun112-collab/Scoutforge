@@ -1,4 +1,4 @@
-# Deploying Scoutier to Render (single service)
+# Deploying Scoutforge to Render (single service)
 
 Everything — API + frontend — runs as **one Render Web Service**.
 The build step compiles Next.js to a static folder; Express serves it.
@@ -24,7 +24,7 @@ The build step compiles Next.js to a static folder; Express serves it.
 4. **Clusters** → Connect → Drivers → copy the connection string.  
    Replace `<password>` with your password and add the DB name:
    ```
-   mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/scoutier?retryWrites=true&w=majority
+   mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/scoutforge?retryWrites=true&w=majority
    ```
    Keep this string handy.
 
@@ -41,13 +41,13 @@ The build step compiles Next.js to a static folder; Express serves it.
 ## Step 3 — Push to GitHub
 
 ```bash
-cd scoutier-unified          # the folder from the zip
+cd scoutforge-unified          # the folder from the zip
 git init
 git add .
 git commit -m "initial commit"
 
 # Create a repo on github.com first, then:
-git remote add origin https://github.com/YOUR_USERNAME/scoutier.git
+git remote add origin https://github.com/YOUR_USERNAME/scoutforge.git
 git branch -M main
 git push -u origin main
 ```
@@ -57,8 +57,8 @@ git push -u origin main
 ## Step 4 — Create the Render Web Service
 
 1. Go to [dashboard.render.com](https://dashboard.render.com) → **New** → **Web Service**.
-2. Connect your GitHub account → select the `scoutier` repo.
-3. Render detects `render.yaml` automatically. Confirm it picks up the `scoutier` service.
+2. Connect your GitHub account → select the `scoutforge` repo.
+3. Render detects `render.yaml` automatically. Confirm it picks up the `scoutforge` service.
 4. Fill in the **Environment Variables** (click "Add from .env" or add manually):
 
 | Key | Value |
@@ -66,7 +66,7 @@ git push -u origin main
 | `MONGODB_URI` | Your Atlas connection string |
 | `JWT_SECRET` | Render auto-generates this (click the dice icon) |
 | `RESEND_API_KEY` | Your Resend API key |
-| `RESEND_FROM_EMAIL` | e.g. `Scoutier <no-reply@yourdomain.com>` |
+| `RESEND_FROM_EMAIL` | e.g. `Scoutforge <no-reply@yourdomain.com>` |
 | `ADMIN_EMAIL` | (optional) your email — contact form messages go here |
 
 Leave everything else at the defaults in `render.yaml`.
@@ -85,7 +85,7 @@ Leave everything else at the defaults in `render.yaml`.
 
 Once the service is **Live**, Render gives you a URL like:
 ```
-https://scoutier-xxxx.onrender.com
+https://scoutforge-xxxx.onrender.com
 ```
 
 Open it — the landing page should load.  

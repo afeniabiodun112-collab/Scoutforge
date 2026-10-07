@@ -26,4 +26,4 @@ function Feedback() {
     </form>
   );
 }
-export default function FeedbackPage() { return <AppShell back title="Feedback" subtitle="Help us improve Scoutier"><Feedback /></AppShell>; }
+export default function FeedbackPage() { return <AppShell back title="Feedback" subtitle="Help us improve Scoutforge"><Feedback /></AppShell>; }

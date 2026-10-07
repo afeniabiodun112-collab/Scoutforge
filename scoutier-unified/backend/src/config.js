@@ -17,7 +17,7 @@ module.exports = {
   frontendUrl,
   corsOrigins: Array.from(new Set([frontendUrl, ...list(process.env.CORS_ORIGINS), 'http://localhost:3000', 'http://localhost:10000'])),
   resendKey: process.env.RESEND_API_KEY || '',
-  fromEmail: process.env.RESEND_FROM_EMAIL || 'Scoutier <onboarding@resend.dev>',
+  fromEmail: process.env.RESEND_FROM_EMAIL || 'Scoutforge <onboarding@resend.dev>',
   adminEmail: process.env.ADMIN_EMAIL || '',
   tz: process.env.APP_TIMEZONE || 'Africa/Lagos',
   trialDays: Number(process.env.TRIAL_DAYS) || 7,

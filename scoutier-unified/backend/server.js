@@ -34,7 +34,7 @@ app.use(express.json({ limit: '4mb' }));
 // ---- API routes ----
 // Lightweight endpoint for external cron/uptime services.
 // It intentionally does not query MongoDB.
-app.get('/keepalive', (_req, res) => res.status(200).json({ status: 'ok', service: 'scoutier' }));
+app.get('/keepalive', (_req, res) => res.status(200).json({ status: 'ok', service: 'scoutforge' }));
 
 // Existing health endpoint with database status.
 app.get('/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
@@ -78,6 +78,6 @@ app.use((err, _req, res, _next) => {
 mongoose.connect(cfg.mongoUri, { serverSelectionTimeoutMS: 15000 })
   .then(() => {
     console.log('MongoDB connected');
-    app.listen(cfg.port, () => console.log(`Scoutier listening on port ${cfg.port}`));
+    app.listen(cfg.port, () => console.log(`Scoutforge listening on port ${cfg.port}`));
   })
   .catch((e) => { console.error('MongoDB connection failed:', e.message); process.exit(1); });

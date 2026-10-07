@@ -1,0 +1,17 @@
+# Scoutforge
+
+> Scoutforge is a web-based email outreach workspace for personalised campaigns, contact research, URL scouting, message generation, and browser-assisted sending.
+
+## Website
+- https://scoutforge.onrender.com/
+- https://scoutforge.onrender.com/faq/
+- https://scoutforge.onrender.com/privacy/
+- https://scoutforge.onrender.com/terms/
+
+## Core capabilities
+- Personalised email campaigns
+- Contact list cleanup and deduplication
+- Public website URL scouting for contact emails
+- Multiple message variants
+- Browser-assisted email workflow tools
+- Campaign progress tracking

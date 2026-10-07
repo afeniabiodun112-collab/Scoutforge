@@ -3,3 +3,5 @@ Allow: /
 Disallow: /dashboard/
 Disallow: /settings/
 Disallow: /billing/
+Disallow: /api/
+Sitemap: https://scoutforge.onrender.com/sitemap.xml

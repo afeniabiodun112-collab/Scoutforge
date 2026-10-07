@@ -22,7 +22,7 @@ router.post('/feedback', limiter, requireAuth, wrap(async (req, res) => {
   if (message.length < 5) return res.status(400).json({ error: 'Please write a little more' });
   const type = ['bug', 'idea', 'general'].includes(req.body.type) ? req.body.type : 'general';
   await Feedback.create({ user: req.user._id, email: req.user.email, type, message });
-  if (cfg.adminEmail) mailer.sendPlain(cfg.adminEmail, `[Scoutier feedback: ${type}] ${req.user.email}`, 'New feedback', `From: ${req.user.name} <${req.user.email}>\n\n${message}`);
+  if (cfg.adminEmail) mailer.sendPlain(cfg.adminEmail, `[Scoutforge feedback: ${type}] ${req.user.email}`, 'New feedback', `From: ${req.user.name} <${req.user.email}>\n\n${message}`);
   res.json({ ok: true });
 }));
 
@@ -33,7 +33,7 @@ router.post('/contact', limiter, wrap(async (req, res) => {
   const message = String(req.body.message || '').trim().slice(0, 4000);
   if (!name || !isEmail(email) || message.length < 5) return res.status(400).json({ error: 'Fill in your name, a valid email and a message' });
   await Feedback.create({ email, type: 'contact', message: `${name}: ${message}` });
-  if (cfg.adminEmail) mailer.sendPlain(cfg.adminEmail, `[Scoutier contact] ${name}`, 'New contact message', `From: ${name} <${email}>\n\n${message}`);
+  if (cfg.adminEmail) mailer.sendPlain(cfg.adminEmail, `[Scoutforge contact] ${name}`, 'New contact message', `From: ${name} <${email}>\n\n${message}`);
   res.json({ ok: true });
 }));
 
