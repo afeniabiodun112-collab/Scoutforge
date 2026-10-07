@@ -30,6 +30,6 @@ services:
       - key: ELITE_DAILY_LIMIT
         value: "1000"
       - key: YEARLY_PRICE_NGN
-        value: "10000"
+        value: "2000"
       - key: MONTHLY_PRICE_NGN
-        value: "1500"
+        value: "200"

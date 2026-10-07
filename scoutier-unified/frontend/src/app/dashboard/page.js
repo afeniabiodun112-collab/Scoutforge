@@ -133,29 +133,79 @@ function Dashboard() {
   const cfgRef = useRef({}); cfgRef.current = { from, to, delay, rot };
   // Auto-Scout runs entirely off refs so React re-renders (from visibility change
   // refreshing user stats) never cancel the timer or reset the index.
+  const campaignKey = `sc_campaign_${user?._id || user?.email || 'current'}`;
+  const autoKey = `${campaignKey}_auto`;
   const auto = useRef({ timer: null, idx: 0, since: 0, wake: null, running: false, paused: false });
+  const persistCampaign = useCallback((next) => save(campaignKey, { items: next, savedAt: Date.now() }), [campaignKey]);
+  const persistAuto = useCallback(() => save(autoKey, { running: auto.current.running, paused: auto.current.paused, idx: auto.current.idx, since: auto.current.since, from, to, delay, rot }), [autoKey, from, to, delay, rot]);
 
   /* ---- load + persist ---- */
   const loadServer = useCallback(() => {
-    api('/campaign/active').then((r) => { setItems(r.items || []); if (r.items?.length) setTo((t) => (t === 200 ? Math.max(r.items.length, 1) : t)); }).catch(() => {});
+    // Never let a focus/remount sync overwrite an active local Auto-Scout queue.
+    if (auto.current.running) return;
+    api('/campaign/active').then((r) => {
+      const serverItems = r.items || [];
+      let localItems = [];
+      try { localItems = JSON.parse(localStorage.getItem(campaignKey) || '{}').items || []; } catch {}
+      const sameCampaign = localItems.length === serverItems.length && localItems.every((x, i) => x.email === serverItems[i]?.email);
+      const merged = sameCampaign ? serverItems.map((x, i) => ({ ...x, status: localItems[i]?.status === 'sent' || x.status === 'sent' ? 'sent' : 'pending' })) : serverItems;
+      setItems(merged);
+      persistCampaign(merged);
+      // Repair any server-side status that was missed while the app/browser was suspended.
+      if (sameCampaign) localItems.forEach((x, i) => { if (x.status === 'sent' && serverItems[i]?.status !== 'sent') syncMark(i, 'sent'); });
+      if (merged.length) setTo((t) => (t === 200 ? Math.max(merged.length, 1) : t));
+    }).catch(() => {});
     api('/templates').then((r) => { setTemplates(r.templates); setTplLimit(r.limit); }).catch(() => {}).finally(() => setTplLoading(false));
-  }, []);
+  }, [campaignKey, persistCampaign]);
   useEffect(() => {
     const d = load('sc_draft', {}); const s = load('sc_settings', {});
     if (d.emailsRaw) setEmailsRaw(d.emailsRaw); if (d.urlsRaw) setUrlsRaw(d.urlsRaw);
     if (d.subject !== undefined) setSubject(d.subject); if (d.body !== undefined) setBody(d.body); if (d.multi) setMulti(true);
     if (s.lock) setLock(true); if (s.rot) setRot(s.rot); if (s.delay) setDelay(s.delay);
     try {
+      const campaign = JSON.parse(localStorage.getItem(campaignKey) || '{}');
+      if (Array.isArray(campaign.items) && campaign.items.length) { setItems(campaign.items); setTo((t) => (t === 200 ? campaign.items.length : t)); }
+      const savedAuto = JSON.parse(localStorage.getItem(autoKey) || 'null');
+      if (savedAuto?.running) {
+        auto.current.idx = Number(savedAuto.idx) || 0;
+        auto.current.since = Number(savedAuto.since) || 0;
+        auto.current.running = true;
+        auto.current.paused = !!savedAuto.paused;
+        if (savedAuto.from) setFrom(Number(savedAuto.from));
+        if (savedAuto.to) setTo(Number(savedAuto.to));
+        if (savedAuto.delay) setDelay(Number(savedAuto.delay));
+        if (savedAuto.rot) setRot(savedAuto.rot);
+        setAutoOn(true); setPaused(!!savedAuto.paused);
+      }
+    } catch {}
+    try {
       const imp = JSON.parse(localStorage.getItem('sc_import') || 'null');
       if (imp) { setEmailsRaw(imp.emails.join('\n')); if (imp.subject) setSubject(imp.subject); if (imp.body) setBody(imp.body); setSource('paste'); localStorage.removeItem('sc_import'); toast(`Imported ${imp.emails.length} emails`); }
     } catch {}
-    setHydrated(true); loadServer();
-    const r = () => loadServer(); window.addEventListener('sc:refresh', r);
-    return () => { window.removeEventListener('sc:refresh', r); stopAuto(); };
+    setHydrated(true);
+    loadServer();
+    if (auto.current.running && !auto.current.paused) {
+      setTimeout(() => { if (auto.current.running) tick(); }, 0);
+    }
+    const r = () => { if (!auto.current.running) loadServer(); }; window.addEventListener('sc:refresh', r);
+    return () => {
+      window.removeEventListener('sc:refresh', r);
+      // A dashboard remount must not mean 'Stop'. Preserve the queue/index so the
+      // next mount can resume Auto-Scout instead of restarting at the beginning.
+      if (auto.current.running) {
+        clearTimeout(auto.current.timer);
+        auto.current.timer = null;
+        try { auto.current.wake?.release(); } catch {}
+        auto.current.wake = null;
+        try { persistAuto(); } catch {}
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [campaignKey, autoKey]);
   useEffect(() => { if (hydrated) save('sc_draft', { emailsRaw: emailsRaw.length < 200000 ? emailsRaw : '', urlsRaw, subject, body, multi }); }, [hydrated, emailsRaw, urlsRaw, subject, body, multi]);
   useEffect(() => { if (hydrated) save('sc_settings', { lock, rot, delay }); }, [hydrated, lock, rot, delay]);
+  useEffect(() => { if (hydrated && items.length) persistCampaign(items); }, [hydrated, items, persistCampaign]);
+  useEffect(() => { if (!hydrated) return; persistAuto(); }, [hydrated, autoOn, paused, from, to, delay, rot, persistAuto]);
 
   /* ---- derived ---- */
   const tokens = splitTokens(emailsRaw);
@@ -243,24 +293,32 @@ function Dashboard() {
         }
       }
       const r = await api('/campaign/generate', { method: 'POST', body: { emails: valid, subject, body, websites: siteMap, variants, source, filename: fileName || undefined } });
-      stopAuto(); setItems(r.items); setUser(r.user); setFrom(1); setTo(r.items.length); setFilter('all');
+      stopAuto(); setItems(r.items); persistCampaign(r.items); setUser(r.user); setFrom(1); setTo(r.items.length); setFilter('all');
       toast(r.truncated ? `Generated ${r.items.length}. Daily limit of ${r.limit} reached` : `Generated ${r.items.length} email links`);
       setTimeout(() => document.getElementById('list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     } catch (e) { err(e); refresh(); } finally { setBusy(''); }
   }
 
   /* ---- open + auto-scout ---- */
+  function syncMark(i, status) {
+    api('/campaign/mark', { method: 'POST', body: { index: i, status } })
+      .then((r) => setUser(r.user))
+      .catch(() => { /* localStorage remains authoritative; retry on a later sync */ });
+  }
   function openItem(i) {
     const it = itemsRef.current[i]; if (!it) return;
     const wasPending = it.status === 'pending';
     const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
-    itemsRef.current = next; setItems(next);
+    itemsRef.current = next; setItems(next); persistCampaign(next);
+    // Update local state BEFORE handing control to Gmail/another mail app.
+    // The server is deliberately a background persistence layer here.
+    if (wasPending) syncMark(i, 'sent');
     const a = document.createElement('a'); a.href = buildMailto(it.email, it.subject, it.body); document.body.appendChild(a); a.click(); a.remove();
-    if (wasPending) api('/campaign/mark', { method: 'POST', body: { index: i, status: 'sent' } }).then((r) => setUser(r.user)).catch(() => {});
   }
   function undoItem(i) {
-    setItems((p) => p.map((x, k) => (k === i ? { ...x, status: 'pending' } : x)));
-    api('/campaign/mark', { method: 'POST', body: { index: i, status: 'pending' } }).then((r) => setUser(r.user)).catch(() => {});
+    const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'pending' } : x));
+    itemsRef.current = next; setItems(next); persistCampaign(next);
+    syncMark(i, 'pending');
   }
   function stopAuto() {
     clearTimeout(auto.current.timer);
@@ -271,6 +329,7 @@ function Dashboard() {
     auto.current.wake = null;
     setAutoOn(false);
     setPaused(false);
+    try { localStorage.removeItem(autoKey); } catch {}
   }
   function tick() {
     if (!auto.current.running) return; // stopped externally
@@ -289,7 +348,9 @@ function Dashboard() {
     auto.current.idx = i + 1;
     auto.current.since += 1;
     openItem(i);
-    // Use a named reference so the timer callback is always the latest tick
+    persistAuto();
+    // Use a named reference so the timer callback is always the latest tick.
+    // The queue/index is persisted, so a remount can resume from here.
     auto.current.timer = setTimeout(tick, Math.max(1, Number(c.delay) || 3) * 1000);
   }
   async function startAuto() {
@@ -302,6 +363,7 @@ function Dashboard() {
     auto.current.paused = false;
     setAutoOn(true);
     setPaused(false);
+    persistAuto();
     try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
     tick();
   }
@@ -309,6 +371,7 @@ function Dashboard() {
     auto.current.since = 0;
     auto.current.paused = false;
     setPaused(false);
+    persistAuto();
     tick();
   };
 
@@ -316,7 +379,7 @@ function Dashboard() {
   async function bulk(action) {
     setMenu(false);
     if (action === 'clear' && !confirm('Clear the generated list?')) return;
-    try { const r = await api('/campaign/bulk', { method: 'POST', body: { action } }); setItems(r.items); setUser(r.user); if (action === 'clear') stopAuto(); } catch (e) { err(e); }
+    try { const r = await api('/campaign/bulk', { method: 'POST', body: { action } }); setItems(r.items); persistCampaign(r.items); setUser(r.user); if (action === 'clear') { stopAuto(); try { localStorage.removeItem(campaignKey); } catch {} } } catch (e) { err(e); }
   }
   const copyList = async (onlyPending) => {
     setMenu(false);

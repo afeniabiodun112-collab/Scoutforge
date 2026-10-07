@@ -98,8 +98,8 @@ Now that you have the Pages URL, set `FRONTEND_URL` in Render to the same value.
 | `TRIAL_DAYS` | optional | Default 7 |
 | `TRIAL_DAILY_LIMIT` | optional | Default 300 |
 | `ELITE_DAILY_LIMIT` | optional | Default 1000 |
-| `YEARLY_PRICE_NGN` | optional | Default 10000 |
-| `MONTHLY_PRICE_NGN` | optional | Default 1500 |
+| `YEARLY_PRICE_NGN` | optional | Default 2000 |
+| `MONTHLY_PRICE_NGN` | optional | Default 200 |
 
 ### Frontend (Cloudflare Pages env vars)
 | Variable | Value |

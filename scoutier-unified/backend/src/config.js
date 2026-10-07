@@ -28,8 +28,8 @@ module.exports = {
   },
   templateLimits: { trial: 2, expired: 2, elite: 20 },
   prices: {
-    yearly: Number(process.env.YEARLY_PRICE_NGN) || 10000,
-    monthly: Number(process.env.MONTHLY_PRICE_NGN) || 1000, // ₦1,000/month
+    yearly: Number(process.env.YEARLY_PRICE_NGN) || 2000,
+    monthly: Number(process.env.MONTHLY_PRICE_NGN) || 200, // ₦200/month
   },
   paystackSecret: process.env.PAYSTACK_SECRET_KEY || '',
   requireVerified: process.env.REQUIRE_EMAIL_VERIFICATION === 'true',
