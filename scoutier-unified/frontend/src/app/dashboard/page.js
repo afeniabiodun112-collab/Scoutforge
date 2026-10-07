@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Search, LayoutDashboard, BarChart3, Send, Lock, Unlock, Crown, Save, Globe, ClipboardPaste, Sparkles, XCircle, BadgeCheck, ShieldCheck,
@@ -135,9 +135,17 @@ function Dashboard() {
   // refreshing user stats) never cancel the timer or reset the index.
   const campaignKey = `sc_campaign_${user?._id || user?.email || 'current'}`;
   const autoKey = `${campaignKey}_auto`;
-  const auto = useRef({ timer: null, idx: 0, since: 0, wake: null, running: false, paused: false });
-  const persistCampaign = useCallback((next) => save(campaignKey, { items: next, savedAt: Date.now() }), [campaignKey]);
-  const persistAuto = useCallback(() => save(autoKey, { running: auto.current.running, paused: auto.current.paused, idx: auto.current.idx, since: auto.current.since, from, to, delay, rot }), [autoKey, from, to, delay, rot]);
+  const auto = useRef({ timer: null, idx: 0, since: 0, wake: null, running: false, paused: false, waitingIndex: null, leftPage: false, launchedAt: 0 });
+  // Keep local persistence deliberately tiny: the server remains the source of campaign content;
+  // localStorage only remembers per-email status so a remount can restore progress without
+  // duplicating subjects/bodies/names/URLs and bloating browser storage.
+  const persistCampaign = useCallback((next) => {
+    // Store only sent indexes. Do not serialize the entire campaign on every click.
+    const sent = [];
+    next.forEach((x, i) => { if (x.status === 'sent') sent.push(i); });
+    save(campaignKey, { sent, savedAt: Date.now() });
+  }, [campaignKey]);
+  const persistAuto = useCallback(() => save(autoKey, { running: auto.current.running, paused: auto.current.paused, idx: auto.current.idx, since: auto.current.since, waitingIndex: auto.current.waitingIndex, from, to, delay, rot }), [autoKey, from, to, delay, rot]);
 
   /* ---- load + persist ---- */
   const loadServer = useCallback(() => {
@@ -145,14 +153,19 @@ function Dashboard() {
     if (auto.current.running) return;
     api('/campaign/active').then((r) => {
       const serverItems = r.items || [];
-      let localItems = [];
-      try { localItems = JSON.parse(localStorage.getItem(campaignKey) || '{}').items || []; } catch {}
-      const sameCampaign = localItems.length === serverItems.length && localItems.every((x, i) => x.email === serverItems[i]?.email);
-      const merged = sameCampaign ? serverItems.map((x, i) => ({ ...x, status: localItems[i]?.status === 'sent' || x.status === 'sent' ? 'sent' : 'pending' })) : serverItems;
+      let savedSent = new Set();
+      try {
+        const saved = JSON.parse(localStorage.getItem(campaignKey) || '{}');
+        if (Array.isArray(saved.sent)) savedSent = new Set(saved.sent.map(Number));
+      } catch {}
+      const merged = serverItems.map((x, i) => ({
+        ...x,
+        status: savedSent.has(i) || x.status === 'sent' ? 'sent' : 'pending',
+      }));
       setItems(merged);
       persistCampaign(merged);
-      // Repair any server-side status that was missed while the app/browser was suspended.
-      if (sameCampaign) localItems.forEach((x, i) => { if (x.status === 'sent' && serverItems[i]?.status !== 'sent') syncMark(i, 'sent'); });
+      // Repair server-side status that was missed while the app/browser was suspended.
+      savedSent.forEach((i) => { if (serverItems[i]?.status !== 'sent') syncMark(i, 'sent'); });
       if (merged.length) setTo((t) => (t === 200 ? Math.max(merged.length, 1) : t));
     }).catch(() => {});
     api('/templates').then((r) => { setTemplates(r.templates); setTplLimit(r.limit); }).catch(() => {}).finally(() => setTplLoading(false));
@@ -164,13 +177,19 @@ function Dashboard() {
     if (s.lock) setLock(true); if (s.rot) setRot(s.rot); if (s.delay) setDelay(s.delay);
     try {
       const campaign = JSON.parse(localStorage.getItem(campaignKey) || '{}');
-      if (Array.isArray(campaign.items) && campaign.items.length) { setItems(campaign.items); setTo((t) => (t === 200 ? campaign.items.length : t)); }
+      // Only restore compact status data here. Full campaign content is fetched from the server.
+      // This keeps localStorage small even for very large campaigns.
+      if (Array.isArray(campaign.sent) && campaign.sent.length) {
+        const sent = new Set(campaign.sent.map(Number));
+        setItems((current) => current.map((x, i) => sent.has(i) ? { ...x, status: 'sent' } : x));
+      }
       const savedAuto = JSON.parse(localStorage.getItem(autoKey) || 'null');
       if (savedAuto?.running) {
         auto.current.idx = Number(savedAuto.idx) || 0;
         auto.current.since = Number(savedAuto.since) || 0;
         auto.current.running = true;
         auto.current.paused = !!savedAuto.paused;
+        auto.current.waitingIndex = Number.isInteger(savedAuto.waitingIndex) ? savedAuto.waitingIndex : null;
         if (savedAuto.from) setFrom(Number(savedAuto.from));
         if (savedAuto.to) setTo(Number(savedAuto.to));
         if (savedAuto.delay) setDelay(Number(savedAuto.delay));
@@ -204,7 +223,8 @@ function Dashboard() {
   }, [campaignKey, autoKey]);
   useEffect(() => { if (hydrated) save('sc_draft', { emailsRaw: emailsRaw.length < 200000 ? emailsRaw : '', urlsRaw, subject, body, multi }); }, [hydrated, emailsRaw, urlsRaw, subject, body, multi]);
   useEffect(() => { if (hydrated) save('sc_settings', { lock, rot, delay }); }, [hydrated, lock, rot, delay]);
-  useEffect(() => { if (hydrated && items.length) persistCampaign(items); }, [hydrated, items, persistCampaign]);
+  const sentSignature = useMemo(() => items.map((x, i) => x.status === 'sent' ? i : '').filter((x) => x !== '').join(','), [items]);
+  useEffect(() => { if (hydrated && items.length) persistCampaign(items); }, [hydrated, sentSignature, persistCampaign]);
   useEffect(() => { if (!hydrated) return; persistAuto(); }, [hydrated, autoOn, paused, from, to, delay, rot, persistAuto]);
 
   /* ---- derived ---- */
@@ -301,18 +321,29 @@ function Dashboard() {
 
   /* ---- open + auto-scout ---- */
   function syncMark(i, status) {
+    // Fire-and-forget: never reload or replace dashboard state because the user is
+    // returning from Gmail. Local state is updated first; server sync is secondary.
     api('/campaign/mark', { method: 'POST', body: { index: i, status } })
-      .then((r) => setUser(r.user))
-      .catch(() => { /* localStorage remains authoritative; retry on a later sync */ });
+      .catch(() => { /* retry on a later server sync */ });
   }
-  function openItem(i) {
+  function openItem(i, { auto = false } = {}) {
     const it = itemsRef.current[i]; if (!it) return;
-    const wasPending = it.status === 'pending';
-    const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
-    itemsRef.current = next; setItems(next); persistCampaign(next);
-    // Update local state BEFORE handing control to Gmail/another mail app.
-    // The server is deliberately a background persistence layer here.
-    if (wasPending) syncMark(i, 'sent');
+    // Auto-Scout is one-at-a-time. Opening the external mail app pauses the scout;
+    // the next item is released automatically only after Scoutier detects that the
+    // dashboard became active again. We never pre-mark future emails.
+    if (auto) {
+      auto.current.waitingIndex = i;
+      auto.current.leftPage = false;
+      auto.current.launchedAt = Date.now();
+      clearTimeout(auto.current.timer);
+      auto.current.timer = null;
+      persistAuto();
+    } else {
+      const wasPending = it.status === 'pending';
+      const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
+      itemsRef.current = next; setItems(next); persistCampaign(next);
+      if (wasPending) syncMark(i, 'sent');
+    }
     const a = document.createElement('a'); a.href = buildMailto(it.email, it.subject, it.body); document.body.appendChild(a); a.click(); a.remove();
   }
   function undoItem(i) {
@@ -325,6 +356,9 @@ function Dashboard() {
     auto.current.timer = null;
     auto.current.running = false;
     auto.current.paused = false;
+    auto.current.waitingIndex = null;
+    auto.current.leftPage = false;
+    auto.current.launchedAt = 0;
     try { auto.current.wake?.release(); } catch {}
     auto.current.wake = null;
     setAutoOn(false);
@@ -333,6 +367,9 @@ function Dashboard() {
   }
   function tick() {
     if (!auto.current.running) return; // stopped externally
+    // Never open/mark another email while the current compose window is awaiting
+    // the user's explicit Send confirmation.
+    if (auto.current.waitingIndex !== null) return;
     const c = cfgRef.current;
     const list = itemsRef.current; // always current via ref
     const end = Math.min(Number(c.to) || list.length, list.length);
@@ -345,13 +382,11 @@ function Dashboard() {
       setPaused(true);
       return;
     }
-    auto.current.idx = i + 1;
     auto.current.since += 1;
-    openItem(i);
+    openItem(i, { auto: true });
+    // Do NOT schedule another email here. The next email is released only after
+    // the user returns from Gmail and confirms that Send was pressed.
     persistAuto();
-    // Use a named reference so the timer callback is always the latest tick.
-    // The queue/index is persisted, so a remount can resume from here.
-    auto.current.timer = setTimeout(tick, Math.max(1, Number(c.delay) || 3) * 1000);
   }
   async function startAuto() {
     if (!items.length) return toast('Generate your email links first', 'error');
@@ -361,12 +396,34 @@ function Dashboard() {
     auto.current.since = 0;
     auto.current.running = true;
     auto.current.paused = false;
+    auto.current.waitingIndex = null;
     setAutoOn(true);
     setPaused(false);
     persistAuto();
     try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
     tick();
   }
+  // Called automatically when the user returns from the external mail app.
+  // A normal web page cannot securely inspect Gmail's Send button, so the reliable
+  // boundary is: email opened -> dashboard leaves -> dashboard becomes active again.
+  const handleAutoReturn = useCallback(() => {
+    if (!auto.current.running || auto.current.waitingIndex === null || !auto.current.leftPage) return;
+    const i = auto.current.waitingIndex;
+    const it = itemsRef.current[i];
+    if (!it) { auto.current.waitingIndex = null; auto.current.leftPage = false; persistAuto(); return; }
+    const wasPending = it.status === 'pending';
+    const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
+    itemsRef.current = next; setItems(next); persistCampaign(next);
+    if (wasPending) syncMark(i, 'sent');
+    auto.current.idx = i + 1;
+    auto.current.waitingIndex = null;
+    auto.current.leftPage = false;
+    auto.current.launchedAt = 0;
+    persistAuto();
+    const d = Math.max(1, Number(cfgRef.current.delay) || 3);
+    auto.current.timer = setTimeout(tick, d * 1000);
+  }, [persistAuto, persistCampaign]);
+
   const resumeAuto = () => {
     auto.current.since = 0;
     auto.current.paused = false;
@@ -374,6 +431,28 @@ function Dashboard() {
     persistAuto();
     tick();
   };
+
+  useEffect(() => {
+    const markLeft = () => {
+      if (auto.current.running && auto.current.waitingIndex !== null) auto.current.leftPage = true;
+    };
+    const maybeReturn = () => {
+      if (!auto.current.running || auto.current.waitingIndex === null || !auto.current.leftPage) return;
+      // Let the browser finish its focus/visibility transition before advancing.
+      setTimeout(() => handleAutoReturn(), 150);
+    };
+    const onVisibility = () => document.visibilityState === 'hidden' ? markLeft() : maybeReturn();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', markLeft);
+    window.addEventListener('focus', maybeReturn);
+    window.addEventListener('pageshow', maybeReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', markLeft);
+      window.removeEventListener('focus', maybeReturn);
+      window.removeEventListener('pageshow', maybeReturn);
+    };
+  }, [handleAutoReturn]);
 
   /* ---- list actions ---- */
   async function bulk(action) {
@@ -632,7 +711,12 @@ function Dashboard() {
             <div className="mt-3 flex items-center gap-2 text-sm"><span className="text-muted">Range:</span>
               <input type="number" min={1} disabled={lock} value={from} onChange={(e) => setFrom(Math.max(1, Number(e.target.value) || 1))} className="input w-20 px-2 py-1.5 text-center" /><span className="text-muted">to</span>
               <input type="number" min={1} disabled={lock} value={to} onChange={(e) => setTo(Math.max(1, Number(e.target.value) || 1))} className="input w-20 px-2 py-1.5 text-center" /></div>
-            {autoOn && !paused && <p className="mt-3 flex items-center gap-2 text-sm text-accent"><Spinner /> Opening an email every {delay}s. Keep this tab open.</p>}
+            {autoOn && !paused && auto.current.waitingIndex === null && <p className="mt-3 flex items-center gap-2 text-sm text-accent"><Spinner /> Auto-Scout is ready to open the next email.</p>}
+            {autoOn && !paused && auto.current.waitingIndex !== null && (
+              <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
+                <div className="flex items-center gap-2 font-semibold text-accent"><Send className="h-4 w-4" /> Waiting for your return</div>
+                <p className="mt-1 text-muted">Finish the current email in Gmail and return to Scoutier. Auto-Scout will detect your return and then continue with the next email.</p>
+              </div>)}
             {paused && (
               <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-warn"><Pause className="h-4 w-4" /> Switch your email account now</div>
