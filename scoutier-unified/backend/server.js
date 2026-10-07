@@ -32,6 +32,11 @@ app.post('/api/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), bil
 app.use(express.json({ limit: '4mb' }));
 
 // ---- API routes ----
+// Lightweight endpoint for external cron/uptime services.
+// It intentionally does not query MongoDB.
+app.get('/keepalive', (_req, res) => res.status(200).json({ status: 'ok', service: 'scoutier' }));
+
+// Existing health endpoint with database status.
 app.get('/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
 app.use('/api/auth',      require('./src/routes/auth'));
 app.use('/api/me',        require('./src/routes/me'));
