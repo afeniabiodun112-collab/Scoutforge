@@ -326,12 +326,12 @@ function Dashboard() {
     api('/campaign/mark', { method: 'POST', body: { index: i, status } })
       .catch(() => { /* retry on a later server sync */ });
   }
-  function openItem(i, { auto = false } = {}) {
+  function openItem(i, { auto: isAuto = false } = {}) {
     const it = itemsRef.current[i]; if (!it) return;
     // Auto-Scout is one-at-a-time. Opening the external mail app pauses the scout;
     // the next item is released automatically only after Scoutforge detects that the
     // dashboard became active again. We never pre-mark future emails.
-    if (auto) {
+    if (isAuto) {
       auto.current.waitingIndex = i;
       auto.current.leftPage = false;
       auto.current.launchedAt = Date.now();
