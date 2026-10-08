@@ -400,8 +400,11 @@ function Dashboard() {
     setAutoOn(true);
     setPaused(false);
     persistAuto();
-    try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
+    // IMPORTANT: open the first mailto synchronously from the user's click.
+    // Awaiting wakeLock first can consume Android/Chrome's transient user activation,
+    // causing the programmatic mailto link to be blocked instead of opening Gmail.
     tick();
+    try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
   }
   // Called automatically when the user returns from the external mail app.
   // A normal web page cannot securely inspect Gmail's Send button, so the reliable
