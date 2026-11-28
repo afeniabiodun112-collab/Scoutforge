@@ -15,7 +15,7 @@ router.get('/active', wrap(async (req, res) => {
 router.post('/generate', wrap(async (req, res) => {
   const u = req.user;
   rollover(u);
-  const { subject = '', body = '', websites = {}, variants, source = 'paste', filename } = req.body;
+  const { subject = '', body = '', websites = {}, names = {}, variants, source = 'paste', filename } = req.body;
   const emails = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 5000) : []);
   if (!emails.length) return res.status(400).json({ error: 'Add at least one valid email address' });
   if (!String(body).trim()) return res.status(400).json({ error: 'Write a message first' });
@@ -34,9 +34,12 @@ router.post('/generate', wrap(async (req, res) => {
   const items = list.map((email, i) => {
     const v = tpls[i % tpls.length];
     const w = websites && typeof websites === 'object' && has(websites, email) ? String(websites[email]).slice(0, 120) : email.split('@')[1];
-    const d = { name: nameFromEmail(email), website: w, email };
+    // Prefer name provided from spreadsheet column over guessing from the email address
+    const providedName = names && typeof names === 'object' && has(names, email) ? String(names[email] || '').trim().slice(0, 80) : '';
+    const d = { name: providedName || nameFromEmail(email), website: w, email };
     return { email, name: d.name, website: w, subject: personalize(v.subject, d), body: personalize(v.body, d), status: 'pending' };
   });
+
   u.emailsToday += items.length;
   await u.save();
   await Campaign.findOneAndUpdate({ user: u._id, kind: 'active' }, { $set: { items } }, { upsert: true, new: true, setDefaultsOnInsert: true });

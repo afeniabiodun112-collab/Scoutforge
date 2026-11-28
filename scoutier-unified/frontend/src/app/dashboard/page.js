@@ -10,7 +10,8 @@ import AppShell from '@/components/AppShell';
 import { useAuth, useUi } from '@/components/Providers';
 import { Modal, Toggle, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
-import { buildMailto, copyText, cx, download, extractEmails, parseEmails, splitTokens, nameFromEmail, personalize } from '@/lib/utils';
+import { buildMailto, copyText, cx, download, extractEmails, parseEmails, parseSpreadsheet, splitTokens, nameFromEmail, personalize } from '@/lib/utils';
+
 
 const DEFAULT_SUBJECT = 'Quick question about {website}';
 const DEFAULT_BODY = "Hi {name},\n\nI came across {website} and was really impressed by what you're building.";
@@ -104,8 +105,10 @@ function Dashboard() {
   const [emailsRaw, setEmailsRaw] = useState('');
   const [urlsRaw, setUrlsRaw] = useState('');
   const [siteMap, setSiteMap] = useState({});
+  const [nameMap, setNameMap] = useState({});
   const [fileName, setFileName] = useState('');
   const [source, setSource] = useState('paste');
+
   const [subject, setSubject] = useState(DEFAULT_SUBJECT);
   const [body, setBody] = useState(DEFAULT_BODY);
   const [multi, setMulti] = useState(false);
@@ -242,7 +245,8 @@ function Dashboard() {
     catch { toast('Allow clipboard access, or paste manually', 'error'); }
   };
   const validate = () => { setEmailsRaw(valid.join('\n')); toast(`${valid.length} valid · ${tokens.length - valid.length} removed`); };
-  const clearAll = () => { setEmailsRaw(''); setSiteMap({}); setFileName(''); setSource('paste'); };
+  const clearAll = () => { setEmailsRaw(''); setSiteMap({}); setNameMap({}); setFileName(''); setSource('paste'); };
+
   async function verify() {
     if (!valid.length) return toast('Add emails first', 'error');
     setBusy('verify');
@@ -279,16 +283,46 @@ function Dashboard() {
     if (file.size > 5 * 1024 * 1024) return toast('File too large (max 5MB)', 'error');
     setBusy('file');
     try {
-      let text = '';
-      if (/\.xlsx$/i.test(file.name)) { const { default: readXlsx } = await import('read-excel-file'); const rows = await readXlsx(file); text = rows.flat().join('\n'); }
-      else if (/\.(csv|txt)$/i.test(file.name)) text = await file.text();
-      else throw new Error('Use a .csv, .txt or .xlsx file');
-      const found = extractEmails(text);
+      let parsed;
+      if (/\.xlsx$/i.test(file.name)) {
+        const { default: readXlsx } = await import('read-excel-file');
+        const rows = await readXlsx(file);
+        parsed = parseSpreadsheet(rows);
+      } else if (/\.(csv|txt)$/i.test(file.name)) {
+        const text = await file.text();
+        // Prefer structured parse when it looks like a spreadsheet; otherwise flat extract
+        if (/\t|,|;/.test(text) || text.includes('\n')) {
+          parsed = parseSpreadsheet(text);
+          // If structured parse found nothing useful, fall back to flat
+          if (!parsed.emails.length) {
+            const found = extractEmails(text);
+            parsed = { emails: found, nameMap: {}, siteMap: {} };
+          }
+        } else {
+          const found = extractEmails(text);
+          parsed = { emails: found, nameMap: {}, siteMap: {} };
+        }
+      } else {
+        throw new Error('Use a .csv, .txt or .xlsx file');
+      }
+      const { emails: found, nameMap: fileNames, siteMap: fileSites } = parsed;
       if (!found.length) throw new Error('No email addresses found in that file');
       setEmailsRaw((p) => Array.from(new Set([...parseEmails(p), ...found])).join('\n'));
-      setFileName(file.name); setSource('file'); toast(`Added ${found.length} emails from ${file.name}`);
+      if (Object.keys(fileNames).length) {
+        setNameMap((prev) => ({ ...prev, ...fileNames }));
+      }
+      if (Object.keys(fileSites).length) {
+        setSiteMap((prev) => ({ ...prev, ...fileSites }));
+      }
+      setFileName(file.name);
+      setSource('file');
+      const named = Object.keys(fileNames).length;
+      toast(named
+        ? `Added ${found.length} emails (${named} with names) from ${file.name}`
+        : `Added ${found.length} emails from ${file.name}`);
     } catch (e) { err(e); } finally { setBusy(''); if (fileRef.current) fileRef.current.value = ''; }
   }
+
 
   /* ---- templates ---- */
   async function addTemplate(name) {
@@ -312,7 +346,8 @@ function Dashboard() {
           try { const r = await api('/tools/rephrase', { method: 'POST', body: { text: body } }); r.variants.filter((v) => v !== body).slice(0, 3 - variants.length).forEach((v) => variants.push({ subject, body: v })); } catch {}
         }
       }
-      const r = await api('/campaign/generate', { method: 'POST', body: { emails: valid, subject, body, websites: siteMap, variants, source, filename: fileName || undefined } });
+      const r = await api('/campaign/generate', { method: 'POST', body: { emails: valid, subject, body, websites: siteMap, names: nameMap, variants, source, filename: fileName || undefined } });
+
       stopAuto(); setItems(r.items); persistCampaign(r.items); setUser(r.user); setFrom(1); setTo(r.items.length); setFilter('all');
       toast(r.truncated ? `Generated ${r.items.length}. Daily limit of ${r.limit} reached` : `Generated ${r.items.length} email links`);
       setTimeout(() => document.getElementById('list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
@@ -489,9 +524,14 @@ function Dashboard() {
   }
   const previewData = () => {
     const email = (items[0]?.email) || valid[0] || 'sample@example.com';
-    const d = { name: nameFromEmail(email), website: siteMap[email] || email.split('@')[1], email };
+    const d = {
+      name: (nameMap[email] && String(nameMap[email]).trim()) || nameFromEmail(email),
+      website: siteMap[email] || email.split('@')[1],
+      email,
+    };
     return { to: email, subject: personalize(subject, d), body: personalize(body, d) };
   };
+
 
   const filtered = items.map((it, i) => ({ ...it, i })).filter((it) => filter === 'all' || (filter === 'sent' ? it.status === 'sent' : it.status === 'pending'));
 
