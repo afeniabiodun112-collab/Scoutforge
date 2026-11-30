@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const dns = require('dns').promises;
 const rateLimit = require('express-rate-limit');
-const { UploadHistory, Campaign } = require('../models');
+const { UploadHistory, Campaign, SentEmail } = require('../models');
 const { wrap, requireAuth, requireElite } = require('../middleware/auth');
 const { spamCheck, grammarCheck, rephrase, analyzeSubject, smartFixEmails } = require('../lib/writing');
 const { scoutSite } = require('../lib/scout');
@@ -24,13 +24,27 @@ async function domainOk(d) {
   return ok;
 }
 router.post('/verify', wrap(async (req, res) => {
+  // cleanEmails already lowercases, trims and dedupes the pasted/imported list
   const emails = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 1000) : []);
   const domains = [...new Set(emails.map((e) => e.split('@')[1]))];
   const ok = new Map();
   for (let i = 0; i < domains.length; i += 15) {
     await Promise.all(domains.slice(i, i + 15).map(async (d) => ok.set(d, await domainOk(d))));
   }
-  res.json({ valid: emails.filter((e) => ok.get(e.split('@')[1])), invalid: emails.filter((e) => !ok.get(e.split('@')[1])) });
+  const deliverable = emails.filter((e) => ok.get(e.split('@')[1]));
+  const invalid = emails.filter((e) => !ok.get(e.split('@')[1]));
+
+  // Drop anyone we've already sent to before, across every past campaign —
+  // even ones that were later cleared — so Verify never lets the same author
+  // get emailed twice.
+  const sentDocs = deliverable.length
+    ? await SentEmail.find({ user: req.user._id, email: { $in: deliverable } }, 'email').lean()
+    : [];
+  const sentSet = new Set(sentDocs.map((d) => d.email));
+  const valid = deliverable.filter((e) => !sentSet.has(e));
+  const alreadySent = deliverable.filter((e) => sentSet.has(e));
+
+  res.json({ valid, invalid, alreadySent });
 }));
 
 // Local text cleanup, free for all plans on the Email tools page; "AI Smart Fix" on the dashboard is Elite

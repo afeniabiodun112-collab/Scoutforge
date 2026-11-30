@@ -51,6 +51,17 @@ const UploadHistory = model('UploadHistory', new Schema({
   emails: [String],
 }, { timestamps: true }));
 
+// One row per (user, email) ever marked 'sent' — survives clearing/deleting campaigns,
+// so Verify can permanently exclude authors already emailed, even long after the
+// campaign that sent to them is gone.
+const sentEmailSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: 'User', index: true, required: true },
+  email: { type: String, required: true, lowercase: true, trim: true },
+  sentAt: { type: Date, default: Date.now },
+}, { timestamps: true });
+sentEmailSchema.index({ user: 1, email: 1 }, { unique: true });
+const SentEmail = model('SentEmail', sentEmailSchema);
+
 const Payment = model('Payment', new Schema({
   user: { type: Schema.Types.ObjectId, ref: 'User', index: true, required: true },
   reference: { type: String, unique: true },
@@ -86,4 +97,4 @@ const Feedback = model('Feedback', new Schema({
   message: { type: String, maxlength: 4000 },
 }, { timestamps: true }));
 
-module.exports = { User, Campaign, Template, UploadHistory, Payment, ShareList, Notification, Feedback };
+module.exports = { User, Campaign, Template, UploadHistory, SentEmail, Payment, ShareList, Notification, Feedback };

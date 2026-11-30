@@ -253,7 +253,10 @@ function Dashboard() {
     try {
       const r = await api('/tools/verify', { method: 'POST', body: { emails: valid } });
       setEmailsRaw(r.valid.join('\n'));
-      toast(r.invalid.length ? `${r.invalid.length} removed: domain cannot receive email` : 'All domains can receive email');
+      const parts = [];
+      if (r.invalid.length) parts.push(`${r.invalid.length} removed (domain cannot receive email)`);
+      if (r.alreadySent?.length) parts.push(`${r.alreadySent.length} removed (already emailed before)`);
+      toast(parts.length ? parts.join(' · ') : 'All domains can receive email');
     } catch (e) { err(e); } finally { setBusy(''); }
   }
   async function smartFix() {

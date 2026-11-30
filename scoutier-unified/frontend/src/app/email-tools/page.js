@@ -25,7 +25,12 @@ function Tools() {
   async function verify() {
     const l = parseEmails(text); if (!l.length) return toast('Paste some emails first', 'error');
     setBusy('v');
-    try { const r = await api('/tools/verify', { method: 'POST', body: { emails: l } }); setOut(r.valid); setInfo(`${r.valid.length} deliverable domains · ${r.invalid.length} removed (domain cannot receive email)`); }
+    try {
+      const r = await api('/tools/verify', { method: 'POST', body: { emails: l } });
+      setOut(r.valid);
+      const extra = r.alreadySent?.length ? ` · ${r.alreadySent.length} removed (already emailed before)` : '';
+      setInfo(`${r.valid.length} deliverable domains · ${r.invalid.length} removed (domain cannot receive email)${extra}`);
+    }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
   }
 

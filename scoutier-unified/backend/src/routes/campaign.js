@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { Campaign, UploadHistory, User } = require('../models');
+const { Campaign, UploadHistory, User, SentEmail } = require('../models');
 const { wrap, requireAuth, requireElite } = require('../middleware/auth');
 const { publicUser, rollover, dailyLimit } = require('../lib/plan');
 const { cleanEmails, nameFromEmail, personalize } = require('../lib/text');
@@ -54,7 +54,12 @@ router.post('/mark', wrap(async (req, res) => {
   if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: 'Bad index' });
   const from = status === 'sent' ? 'pending' : 'sent';
   const r = await Campaign.updateOne({ user: req.user._id, kind: 'active', [`items.${index}.status`]: from }, { $set: { [`items.${index}.status`]: status } });
-  if (r.modifiedCount && status === 'sent') await User.updateOne({ _id: req.user._id }, { $inc: { totalSent: 1 } });
+  if (r.modifiedCount && status === 'sent') {
+    await User.updateOne({ _id: req.user._id }, { $inc: { totalSent: 1 } });
+    const c = await Campaign.findOne({ user: req.user._id, kind: 'active' }, 'items.email').lean();
+    const email = c?.items?.[index]?.email;
+    if (email) await SentEmail.updateOne({ user: req.user._id, email }, { $set: { sentAt: new Date() } }, { upsert: true });
+  }
   const fresh = await User.findById(req.user._id);
   res.json({ user: publicUser(fresh) });
 }));
@@ -66,8 +71,14 @@ router.post('/bulk', wrap(async (req, res) => {
   else if (action === 'reset') await Campaign.updateOne(filter, { $set: { 'items.$[].status': 'pending' } });
   else if (action === 'mark_all_sent') {
     const c = await Campaign.findOne(filter);
-    const pending = c ? c.items.filter((i) => i.status === 'pending').length : 0;
-    if (c) { await Campaign.updateOne(filter, { $set: { 'items.$[].status': 'sent' } }); if (pending) await User.updateOne({ _id: req.user._id }, { $inc: { totalSent: pending } }); }
+    const pendingItems = c ? c.items.filter((i) => i.status === 'pending') : [];
+    if (pendingItems.length) {
+      await Campaign.updateOne(filter, { $set: { 'items.$[].status': 'sent' } });
+      await User.updateOne({ _id: req.user._id }, { $inc: { totalSent: pendingItems.length } });
+      await SentEmail.bulkWrite(pendingItems.map((i) => ({
+        updateOne: { filter: { user: req.user._id, email: i.email }, update: { $set: { sentAt: new Date() } }, upsert: true },
+      })));
+    }
   } else return res.status(400).json({ error: 'Unknown action' });
   const c = await Campaign.findOne(filter).lean();
   res.json({ items: c ? c.items : [], user: publicUser(await User.findById(req.user._id)) });
