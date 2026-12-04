@@ -16,8 +16,22 @@ router.post('/generate', wrap(async (req, res) => {
   const u = req.user;
   rollover(u);
   const { subject = '', body = '', websites = {}, names = {}, variants, source = 'paste', filename } = req.body;
-  const emails = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 5000) : []);
-  if (!emails.length) return res.status(400).json({ error: 'Add at least one valid email address' });
+  const cleaned = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 5000) : []);
+  if (!cleaned.length) return res.status(400).json({ error: 'Add at least one valid email address' });
+
+  // Hard guard: never generate for an address this user has already emailed,
+  // regardless of what the client sends.
+  const sentDocs = await SentEmail.find({ user: u._id, email: { $in: cleaned } }, 'email').lean();
+  const sentSet = new Set(sentDocs.map((d) => d.email));
+  const emails = cleaned.filter((e) => !sentSet.has(e));
+  const skipped = cleaned.filter((e) => sentSet.has(e));
+  if (!emails.length) {
+    return res.status(400).json({
+      code: 'ALL_ALREADY_SENT',
+      error: `All ${cleaned.length} address${cleaned.length === 1 ? '' : 'es'} in this list ${cleaned.length === 1 ? 'has' : 'have'} already been emailed`,
+      skipped,
+    });
+  }
   if (!String(body).trim()) return res.status(400).json({ error: 'Write a message first' });
   if (String(subject).length > 200 || String(body).length > 2000) return res.status(400).json({ error: 'Subject max 200 and message max 2000 characters' });
 
@@ -44,7 +58,7 @@ router.post('/generate', wrap(async (req, res) => {
   await u.save();
   await Campaign.findOneAndUpdate({ user: u._id, kind: 'active' }, { $set: { items } }, { upsert: true, new: true, setDefaultsOnInsert: true });
   await UploadHistory.create({ user: u._id, source: ['paste', 'file', 'urls'].includes(source) ? source : 'paste', filename: filename ? String(filename).slice(0, 120) : undefined, count: emails.length, emails: emails.slice(0, 2000) });
-  res.json({ items, user: publicUser(u), truncated: emails.length > list.length, limit });
+  res.json({ items, user: publicUser(u), truncated: emails.length > list.length, limit, skipped });
 }));
 
 // Mark one row sent (opened) or back to pending (undo)

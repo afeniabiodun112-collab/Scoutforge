@@ -24,8 +24,19 @@ async function domainOk(d) {
   return ok;
 }
 router.post('/verify', wrap(async (req, res) => {
-  // cleanEmails already lowercases, trims and dedupes the pasted/imported list
-  const emails = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 1000) : []);
+  const raw = Array.isArray(req.body.emails) ? req.body.emails.slice(0, 1000) : [];
+  // Report addresses the client sent more than once, before cleanEmails dedupes them away.
+  const duplicates = [];
+  {
+    const seen = new Set();
+    for (const v of raw) {
+      const e = String(v).trim().toLowerCase();
+      if (!e) continue;
+      if (seen.has(e)) duplicates.push(e); else seen.add(e);
+    }
+  }
+  // cleanEmails lowercases, trims and dedupes the pasted/imported list
+  const emails = cleanEmails(raw);
   const domains = [...new Set(emails.map((e) => e.split('@')[1]))];
   const ok = new Map();
   for (let i = 0; i < domains.length; i += 15) {
@@ -38,13 +49,26 @@ router.post('/verify', wrap(async (req, res) => {
   // even ones that were later cleared — so Verify never lets the same author
   // get emailed twice.
   const sentDocs = deliverable.length
-    ? await SentEmail.find({ user: req.user._id, email: { $in: deliverable } }, 'email').lean()
+    ? await SentEmail.find({ user: req.user._id, email: { $in: deliverable } }, 'email sentAt').lean()
     : [];
   const sentSet = new Set(sentDocs.map((d) => d.email));
   const valid = deliverable.filter((e) => !sentSet.has(e));
   const alreadySent = deliverable.filter((e) => sentSet.has(e));
+  const sentAt = {};
+  sentDocs.forEach((d) => { sentAt[d.email] = d.sentAt; });
 
-  res.json({ valid, invalid, alreadySent });
+  res.json({ valid, invalid, alreadySent, duplicates: [...new Set(duplicates)], sentAt });
+}));
+
+// Cheap sent-history lookup (no DNS). The dashboard calls this as soon as emails
+// are pasted or imported, so addresses already contacted never enter a new list.
+router.post('/sent-check', wrap(async (req, res) => {
+  const raw = Array.isArray(req.body.emails) ? req.body.emails.slice(0, 5000) : [];
+  const emails = [...new Set(raw.map((e) => String(e).trim().toLowerCase()).filter(Boolean))];
+  const docs = emails.length
+    ? await SentEmail.find({ user: req.user._id, email: { $in: emails } }, 'email sentAt').lean()
+    : [];
+  res.json({ sent: docs.map((d) => ({ email: d.email, sentAt: d.sentAt })) });
 }));
 
 // Local text cleanup, free for all plans on the Email tools page; "AI Smart Fix" on the dashboard is Elite

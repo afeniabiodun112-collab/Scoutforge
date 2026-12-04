@@ -10,11 +10,29 @@ import AppShell from '@/components/AppShell';
 import { useAuth, useUi } from '@/components/Providers';
 import { Modal, Toggle, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
-import { buildMailto, copyText, cx, download, extractEmails, parseEmails, parseSpreadsheet, splitTokens, nameFromEmail, personalize } from '@/lib/utils';
+import { buildMailto, copyText, cx, download, extractEmails, fmtDate, isEmail, parseEmails, parseSpreadsheet, splitTokens, nameFromEmail, personalize } from '@/lib/utils';
 
 
 const DEFAULT_SUBJECT = 'Quick question about {website}';
 const DEFAULT_BODY = "Hi {name},\n\nI came across {website} and was really impressed by what you're building.";
+const REMOVE_REASON = {
+  sent: 'Already emailed before',
+  duplicate: 'Duplicate in this list',
+  invalid: 'Not a valid address',
+  domain: "Domain can't receive email",
+};
+// Split raw textarea input into unique valid addresses, repeated addresses and
+// malformed tokens. Unlike parseEmails, nothing is silently discarded.
+function parseUnique(text) {
+  const seen = new Set(); const unique = []; const duplicates = []; const invalid = [];
+  for (const t of splitTokens(text)) {
+    const e = t.toLowerCase();
+    if (!isEmail(e)) { if (e.includes('@')) invalid.push(e); continue; }
+    if (seen.has(e)) { duplicates.push(e); continue; }
+    seen.add(e); unique.push(e);
+  }
+  return { unique, duplicates, invalid };
+}
 const load = (k, d) => { try { return { ...d, ...(JSON.parse(localStorage.getItem(k)) || {}) }; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -130,6 +148,7 @@ function Dashboard() {
   const [menu, setMenu] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [removed, setRemoved] = useState([]);
 
   const subjectRef = useRef(null); const bodyRef = useRef(null); const fileRef = useRef(null);
   const itemsRef = useRef(items); itemsRef.current = items;
@@ -244,15 +263,75 @@ function Dashboard() {
     try { const t = await navigator.clipboard.readText(); setter((p) => (append && p ? p + '\n' + t : t)); }
     catch { toast('Allow clipboard access, or paste manually', 'error'); }
   };
-  const validate = () => { setEmailsRaw(valid.join('\n')); toast(`${valid.length} valid · ${tokens.length - valid.length} removed`); };
-  const clearAll = () => { setEmailsRaw(''); setSiteMap({}); setNameMap({}); setFileName(''); setSource('paste'); };
+  // Ask the server which addresses were already emailed, then drop them (plus
+  // in-list duplicates and malformed tokens) so nobody can be contacted twice.
+  const stripSent = useCallback(async (text) => {
+    const { unique, duplicates, invalid } = parseUnique(text);
+    let sent = new Map();
+    if (unique.length) {
+      try {
+        const r = await api('/tools/sent-check', { method: 'POST', body: { emails: unique } });
+        sent = new Map((r.sent || []).map((x) => [x.email, x.sentAt]));
+      } catch { /* offline: fall back to local checks only */ }
+    }
+    const keep = []; const dropped = [];
+    for (const e of unique) {
+      if (sent.has(e)) dropped.push({ email: e, reason: 'sent', sentAt: sent.get(e) });
+      else keep.push(e);
+    }
+    for (const e of duplicates) dropped.push({ email: e, reason: 'duplicate' });
+    for (const e of invalid) dropped.push({ email: e, reason: 'invalid' });
+    return { keep, dropped };
+  }, []);
+  const applyStrip = useCallback(async (text) => {
+    const { keep, dropped } = await stripSent(text);
+    setRemoved(dropped);
+    if (!dropped.length) return;
+    setEmailsRaw(keep.join('\n'));
+    const already = dropped.filter((d) => d.reason === 'sent').length;
+    toast(`${dropped.length} removed${already ? ` · ${already} already emailed` : ''}`);
+  }, [stripSent, toast]);
+  const pasteEmails = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      const next = (emailsRaw.trim() ? emailsRaw.replace(/\s+$/, '') + '\n' : '') + t;
+      setEmailsRaw(next);
+      await applyStrip(next);
+    } catch { toast('Allow clipboard access, or paste manually', 'error'); }
+  };
+  const onEmailsPaste = (e) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (!pasted.trim()) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? emailsRaw.length;
+    const end = el.selectionEnd ?? emailsRaw.length;
+    const next = emailsRaw.slice(0, start) + pasted + emailsRaw.slice(end);
+    setEmailsRaw(next);
+    applyStrip(next);
+  };
+  const validate = async () => {
+    const { keep, dropped } = await stripSent(emailsRaw);
+    setEmailsRaw(keep.join('\n'));
+    setRemoved(dropped);
+    toast(`${keep.length} valid · ${dropped.length} removed`);
+  };
+  const clearAll = () => { setEmailsRaw(''); setRemoved([]); setSiteMap({}); setNameMap({}); setFileName(''); setSource('paste'); };
 
   async function verify() {
     if (!valid.length) return toast('Add emails first', 'error');
     setBusy('verify');
     try {
-      const r = await api('/tools/verify', { method: 'POST', body: { emails: valid } });
+      const { unique, duplicates, invalid } = parseUnique(emailsRaw);
+      const r = await api('/tools/verify', { method: 'POST', body: { emails: unique } });
       setEmailsRaw(r.valid.join('\n'));
+      const sentAt = r.sentAt || {};
+      setRemoved([
+        ...(r.alreadySent || []).map((e) => ({ email: e, reason: 'sent', sentAt: sentAt[e] })),
+        ...(r.invalid || []).map((e) => ({ email: e, reason: 'domain' })),
+        ...duplicates.map((e) => ({ email: e, reason: 'duplicate' })),
+        ...invalid.map((e) => ({ email: e, reason: 'invalid' })),
+      ]);
       const parts = [];
       if (r.invalid.length) parts.push(`${r.invalid.length} removed (domain cannot receive email)`);
       if (r.alreadySent?.length) parts.push(`${r.alreadySent.length} removed (already emailed before)`);
@@ -263,8 +342,10 @@ function Dashboard() {
     setBusy('fix');
     try {
       const r = await api('/tools/ai-fix', { method: 'POST', body: { text: emailsRaw } });
-      setEmailsRaw(r.emails.join('\n'));
-      toast(`${r.emails.length} emails · ${r.fixed.length} typos fixed · ${r.duplicatesRemoved} duplicates removed`);
+      const { keep, dropped } = await stripSent(r.emails.join('\n'));
+      setEmailsRaw(keep.join('\n'));
+      setRemoved(dropped);
+      toast(`${keep.length} emails · ${r.fixed.length} typos fixed · ${r.duplicatesRemoved} duplicates removed${dropped.length ? ` · ${dropped.length} removed` : ''}`);
     } catch (e) { err(e); } finally { setBusy(''); }
   }
   async function scout() {
@@ -276,9 +357,12 @@ function Dashboard() {
       const map = { ...siteMap }; const found = [];
       r.results.forEach((x) => x.emails.forEach((e) => { map[e] = x.website; found.push(e); }));
       setSiteMap(map);
-      setEmailsRaw((p) => Array.from(new Set([...parseEmails(p), ...found])).join('\n'));
+      const merged = Array.from(new Set([...parseEmails(emailsRaw), ...found]));
+      const { keep, dropped } = await stripSent(merged.join('\n'));
+      setEmailsRaw(keep.join('\n'));
+      setRemoved(dropped);
       setSource('urls'); setMode('emails');
-      toast(`Found ${found.length} emails on ${r.results.filter((x) => x.emails.length).length}/${r.results.length} sites`);
+      toast(`Found ${found.length} emails on ${r.results.filter((x) => x.emails.length).length}/${r.results.length} sites${dropped.length ? ` · ${dropped.length} removed` : ''}`);
     } catch (e) { err(e); } finally { setBusy(''); }
   }
   async function handleFile(file) {
@@ -310,7 +394,10 @@ function Dashboard() {
       }
       const { emails: found, nameMap: fileNames, siteMap: fileSites } = parsed;
       if (!found.length) throw new Error('No email addresses found in that file');
-      setEmailsRaw((p) => Array.from(new Set([...parseEmails(p), ...found])).join('\n'));
+      const merged = Array.from(new Set([...parseEmails(emailsRaw), ...found]));
+      const { keep, dropped } = await stripSent(merged.join('\n'));
+      setEmailsRaw(keep.join('\n'));
+      setRemoved(dropped);
       if (Object.keys(fileNames).length) {
         setNameMap((prev) => ({ ...prev, ...fileNames }));
       }
@@ -320,9 +407,10 @@ function Dashboard() {
       setFileName(file.name);
       setSource('file');
       const named = Object.keys(fileNames).length;
+      const note = dropped.length ? ` · ${dropped.length} removed` : '';
       toast(named
-        ? `Added ${found.length} emails (${named} with names) from ${file.name}`
-        : `Added ${found.length} emails from ${file.name}`);
+        ? `Added ${keep.length} emails (${named} with names) from ${file.name}${note}`
+        : `Added ${keep.length} emails from ${file.name}${note}`);
     } catch (e) { err(e); } finally { setBusy(''); if (fileRef.current) fileRef.current.value = ''; }
   }
 
@@ -351,8 +439,16 @@ function Dashboard() {
       }
       const r = await api('/campaign/generate', { method: 'POST', body: { emails: valid, subject, body, websites: siteMap, names: nameMap, variants, source, filename: fileName || undefined } });
 
+      if (r.skipped?.length) {
+        setRemoved((prev) => {
+          const seen = new Set(prev.map((x) => x.email));
+          return [...prev, ...r.skipped.filter((e) => !seen.has(e)).map((e) => ({ email: e, reason: 'sent' }))];
+        });
+        setEmailsRaw((prev) => parseEmails(prev).filter((e) => !r.skipped.includes(e)).join('\n'));
+      }
       stopAuto(); setItems(r.items); persistCampaign(r.items); setUser(r.user); setFrom(1); setTo(r.items.length); setFilter('all');
-      toast(r.truncated ? `Generated ${r.items.length}. Daily limit of ${r.limit} reached` : `Generated ${r.items.length} email links`);
+      const skippedNote = r.skipped?.length ? ` · ${r.skipped.length} already emailed` : '';
+      toast((r.truncated ? `Generated ${r.items.length}. Daily limit of ${r.limit} reached` : `Generated ${r.items.length} email links`) + skippedNote);
       setTimeout(() => document.getElementById('list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     } catch (e) { err(e); refresh(); } finally { setBusy(''); }
   }
@@ -586,12 +682,33 @@ function Dashboard() {
             </div>
             {mode === 'emails' ? (<>
               <div className="mb-3 flex justify-end gap-2">
-                <button className="btn btn-ghost px-3 py-2" disabled={lock} onClick={() => pasteInto(setEmailsRaw, true)}><ClipboardPaste className="h-4 w-4" /> Paste</button>
+                <button className="btn btn-ghost px-3 py-2" disabled={lock} onClick={pasteEmails}><ClipboardPaste className="h-4 w-4" /> Paste</button>
                 <button className="btn border border-accent/30 bg-accent/10 px-3 py-2 text-accent hover:bg-accent/20" disabled={lock || busy === 'fix'} onClick={gate('AI Smart Fix', smartFix)}>
                   {busy === 'fix' ? <Spinner /> : <Sparkles className="h-4 w-4" />} AI Smart Fix {!isElite && <Lock className="h-3.5 w-3.5" />}
                 </button>
               </div>
-              <textarea value={emailsRaw} onChange={(e) => { setEmailsRaw(e.target.value); if (source === 'urls') setSource('paste'); }} rows={5} disabled={lock} placeholder="Paste emails: one per line, or separated by commas" className="input scroll-thin resize-y font-mono" />
+              <textarea value={emailsRaw} onPaste={onEmailsPaste} onChange={(e) => { setEmailsRaw(e.target.value); if (source === 'urls') setSource('paste'); }} rows={5} disabled={lock} placeholder="Paste emails: one per line, or separated by commas" className="input scroll-thin resize-y font-mono" />
+              {removed.length > 0 && (
+                <div className="mt-3 rounded-2xl border border-bad/40 bg-bad/5 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-bold text-bad">
+                      <XCircle className="h-4 w-4" /> Removed ({removed.length})
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => copyText(removed.map((r) => r.email).join('\n')).then((ok) => toast(ok ? 'Removed emails copied' : 'Copy failed', ok ? 'ok' : 'error'))} className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:text-ink"><Copy className="mr-1 inline h-3 w-3" />Copy</button>
+                      <button type="button" onClick={() => setRemoved([])} className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:text-ink"><X className="mr-1 inline h-3 w-3" />Dismiss</button>
+                    </div>
+                  </div>
+                  <ul className="scroll-thin max-h-44 space-y-1 overflow-y-auto pr-1">
+                    {removed.map((r, i) => (
+                      <li key={`${r.email}-${i}`} className="flex items-start justify-between gap-3 text-xs">
+                        <span className="min-w-0 break-all font-mono text-ink/90">{r.email}</span>
+                        <span className="shrink-0 text-right text-bad/90">{REMOVE_REASON[r.reason]}{r.reason === 'sent' && r.sentAt ? ` · ${fmtDate(r.sentAt)}` : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="mt-3 flex items-center gap-3 text-sm">
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-ok/15 px-2.5 py-1 font-semibold text-ok"><CheckCircle2 className="h-4 w-4" /> Valid: {valid.length}</span>
                 <span className="text-muted">Total: {tokens.length}</span>
