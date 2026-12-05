@@ -74,7 +74,7 @@ export function parseSpreadsheet(rowsOrText) {
   } else if (Array.isArray(rowsOrText)) {
     rows = rowsOrText.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? '' : String(c).trim())) : [String(r ?? '').trim()]));
   }
-  if (!rows.length) return { emails: [], nameMap: {}, siteMap: {} };
+  if (!rows.length) return { emails: [], nameMap: {}, siteMap: {}, duplicates: [] };
 
   const maxCols = Math.max(...rows.map((r) => r.length));
   // Normalize every row to the same width
@@ -137,12 +137,20 @@ export function parseSpreadsheet(rowsOrText) {
   if (colMap.email == null) {
     const flat = rows.flat().join('\n');
     const emails = extractEmails(flat);
-    return { emails, nameMap: {}, siteMap: {} };
+    // Report addresses that appeared more than once in the file.
+    const counts = new Map();
+    for (const m of flat.match(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g) || []) {
+      const e = m.toLowerCase();
+      counts.set(e, (counts.get(e) || 0) + 1);
+    }
+    const duplicates = [...counts].filter(([, n]) => n > 1).map(([e]) => e);
+    return { emails, nameMap: {}, siteMap: {}, duplicates };
   }
 
   const emails = [];
   const nameMap = {};
   const siteMap = {};
+  const duplicates = [];
   const seen = new Set();
 
   for (let r = start; r < rows.length; r++) {
@@ -153,7 +161,8 @@ export function parseSpreadsheet(rowsOrText) {
       const found = extractEmails(email);
       email = found[0] || '';
     }
-    if (!email || !isEmail(email) || seen.has(email)) continue;
+    if (!email || !isEmail(email)) continue;
+    if (seen.has(email)) { duplicates.push(email); continue; }
     seen.add(email);
     emails.push(email);
 
@@ -170,6 +179,6 @@ export function parseSpreadsheet(rowsOrText) {
     }
   }
 
-  return { emails, nameMap, siteMap };
+  return { emails, nameMap, siteMap, duplicates: [...new Set(duplicates)] };
 }
 

@@ -392,12 +392,19 @@ function Dashboard() {
       } else {
         throw new Error('Use a .csv, .txt or .xlsx file');
       }
-      const { emails: found, nameMap: fileNames, siteMap: fileSites } = parsed;
+      const { emails: found, nameMap: fileNames, siteMap: fileSites, duplicates: fileDuplicates = [] } = parsed;
       if (!found.length) throw new Error('No email addresses found in that file');
-      const merged = Array.from(new Set([...parseEmails(emailsRaw), ...found]));
+      const existing = parseEmails(emailsRaw);
+      const existingSet = new Set(existing);
+      const merged = Array.from(new Set([...existing, ...found]));
       const { keep, dropped } = await stripSent(merged.join('\n'));
+      // Duplicates inside the file, plus addresses already sitting in the box.
+      const alreadyInList = found.filter((e) => existingSet.has(e));
+      const listed = new Set(dropped.map((d) => d.email));
+      const dupes = [...new Set([...fileDuplicates, ...alreadyInList])].filter((e) => !listed.has(e));
+      const allRemoved = [...dropped, ...dupes.map((e) => ({ email: e, reason: 'duplicate' }))];
       setEmailsRaw(keep.join('\n'));
-      setRemoved(dropped);
+      setRemoved(allRemoved);
       if (Object.keys(fileNames).length) {
         setNameMap((prev) => ({ ...prev, ...fileNames }));
       }
@@ -407,7 +414,7 @@ function Dashboard() {
       setFileName(file.name);
       setSource('file');
       const named = Object.keys(fileNames).length;
-      const note = dropped.length ? ` · ${dropped.length} removed` : '';
+      const note = allRemoved.length ? ` · ${allRemoved.length} removed` : '';
       toast(named
         ? `Added ${keep.length} emails (${named} with names) from ${file.name}${note}`
         : `Added ${keep.length} emails from ${file.name}${note}`);
