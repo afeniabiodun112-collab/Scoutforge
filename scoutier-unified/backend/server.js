@@ -7,6 +7,8 @@ const cfg = require('./src/config');
 
 const app = express();
 app.set('trust proxy', 1);
+// Bumped on each deploy so /health reports which build is actually live.
+const BUILD_REV = '2026-12-05-dedupe-panel';
 
 // Looser helmet for serving HTML
 app.use(helmet({
@@ -37,7 +39,7 @@ app.use(express.json({ limit: '4mb' }));
 app.get('/keepalive', (_req, res) => res.status(200).json({ status: 'ok', service: 'scoutforge' }));
 
 // Existing health endpoint with database status.
-app.get('/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
+app.get('/health', (_req, res) => res.json({ ok: true, rev: BUILD_REV, db: mongoose.connection.readyState === 1 }));
 app.use('/api/auth',      require('./src/routes/auth'));
 app.use('/api/me',        require('./src/routes/me'));
 app.use('/api/campaign',  require('./src/routes/campaign'));
