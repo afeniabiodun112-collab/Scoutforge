@@ -6,7 +6,7 @@ import { Bell, ChevronUp, CreditCard, Gift, History, LogOut, MessageSquareWarnin
 import { useAuth, useUi } from './Providers';
 import ThemeToggle from './ThemeToggle';
 import Footer from './Footer';
-import { api } from '@/lib/api';
+import { api, getToken } from '@/lib/api';
 import { cx, fmtDate } from '@/lib/utils';
 
 export function PlanBadge({ user }) {
@@ -21,7 +21,15 @@ function Bell_() {
   const [data, setData] = useState({ notifications: [], unread: 0 });
   const ref = useRef(null);
   const load = useCallback(() => api('/notifications').then(setData).catch(() => {}), []);
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  useEffect(() => {
+    load();
+    // Don't keep polling every 60s while the tab is in the background; pick back
+    // up (and refresh immediately) once it becomes visible again.
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
+  }, [load]);
   useEffect(() => {
     const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
@@ -96,7 +104,10 @@ export default function AppShell({ children, back, title, subtitle, searchSlot, 
   const [resending, setResending] = useState(false);
   const pull = useRef({ y: 0, active: false });
 
-  useEffect(() => { if (!loading && !user) router.replace('/login/'); }, [loading, user, router]);
+  // Only bounce to /login when there is truly no token. Right after a restart,
+  // `user` is briefly null while refresh() is still retrying against a server
+  // that is waking up — redirecting then would throw away a signed-in session.
+  useEffect(() => { if (!loading && !user && !getToken()) router.replace('/login/'); }, [loading, user, router]);
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 400);
     window.addEventListener('scroll', onScroll, { passive: true }); return () => window.removeEventListener('scroll', onScroll);
@@ -123,7 +134,14 @@ export default function AppShell({ children, back, title, subtitle, searchSlot, 
   }, [doRefresh]);
 
   if (loading || !user) {
-    return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-accent" /></div>;
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3">
+        <Loader2 className="h-6 w-6 animate-spin text-accent" />
+        {!loading && getToken() && (
+          <button className="btn btn-ghost" onClick={refresh}>Server is waking up. Tap to retry</button>
+        )}
+      </div>
+    );
   }
 
   const resend = async () => {

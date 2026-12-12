@@ -1,7 +1,10 @@
-// Scoutforge SW — caches all static HTML + assets so the app NEVER reloads when you
-// switch away and come back. API /api/* calls always go to the network.
-const SHELL = 'scoutforge-shell-v3';
-const STATIC = 'scoutforge-static-v3';
+// Scoutforge SW — caches static HTML + assets so pages keep working, and reload with
+// a last-known-good page instead of a blank screen, when offline or while the backend
+// is waking from sleep. This cannot stop the OS from killing/suspending the tab itself
+// while another app (e.g. Gmail) is in the foreground — nothing in a service worker can.
+// API /api/* calls always go to the network.
+const SHELL = 'scoutforge-shell-v4';
+const STATIC = 'scoutforge-static-v4';
 
 const PRECACHE = [
   '/dashboard/',
@@ -53,14 +56,38 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // HTML pages — network-first with cache fallback so the page is always
-  // fresh when online, but works (and doesn't reload) when offline / in background.
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) caches.open(SHELL).then((c) => c.put(req, res.clone()));
-        return res;
-      })
-      .catch(() => caches.match(req).then((r) => r || caches.match('/dashboard/')))
-  );
+  const isHtml = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
+
+  if (!isHtml) {
+    // Other static assets (manifest, favicon, robots.txt, …): try the network, then
+    // whatever we have cached for that exact request — never substitute a page of
+    // HTML for a request that wasn't asking for one.
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) caches.open(STATIC).then((c) => c.put(req, res.clone()));
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // HTML pages — network-first, but race a short timeout against a backend that's
+  // asleep/restarting (Render free tier) so we show the last-known page instead of a
+  // blank screen during wake-up, then keep waiting for the network in the background
+  // to refresh the cache for next time.
+  e.respondWith((async () => {
+    const cached = await caches.match(req);
+    const network = fetch(req).then((res) => {
+      if (res.ok) caches.open(SHELL).then((c) => c.put(req, res.clone()));
+      return res;
+    }).catch(() => null);
+    const timedOut = new Promise((resolve) => setTimeout(() => resolve('timeout'), 4000));
+    const first = await Promise.race([network, timedOut]);
+    if (first && first !== 'timeout') return first;
+    if (cached) return cached;
+    const res = await network;
+    return res || caches.match('/dashboard/');
+  })());
 });

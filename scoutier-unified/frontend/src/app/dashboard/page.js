@@ -155,68 +155,74 @@ function Dashboard() {
   const cfgRef = useRef({}); cfgRef.current = { from, to, delay, rot };
   // Auto-Scout runs entirely off refs so React re-renders (from visibility change
   // refreshing user stats) never cancel the timer or reset the index.
-  const campaignKey = `sc_campaign_${user?._id || user?.email || 'current'}`;
+  const campaignKey = `sc_campaign_${user?.id || user?.email || 'current'}`;
   const autoKey = `${campaignKey}_auto`;
   const auto = useRef({ timer: null, idx: 0, since: 0, wake: null, running: false, paused: false, waitingIndex: null, leftPage: false, launchedAt: 0 });
+  // Mirrors auto.current.waitingIndex into React state purely so the "waiting for your
+  // return" panel re-renders when it changes — reading a ref during render doesn't
+  // subscribe to updates, so the panel used to go stale.
+  const [waitingIndex, setWaitingIndexState] = useState(null);
+  const setWaiting = useCallback((i) => { auto.current.waitingIndex = i; setWaitingIndexState(i); }, []);
+  const [resume, setResume] = useState(null);
   // Keep local persistence deliberately tiny: the server remains the source of campaign content;
-  // localStorage only remembers per-email status so a remount can restore progress without
-  // duplicating subjects/bodies/names/URLs and bloating browser storage.
+  // localStorage only remembers which addresses were sent, keyed by email (never by list
+  // position), so a regenerated/reordered list, a lost response, or a second device can
+  // never land a stale "sent" flag on the wrong — or a fresh — contact.
   const persistCampaign = useCallback((next) => {
-    // Store only sent indexes. Do not serialize the entire campaign on every click.
-    const sent = [];
-    next.forEach((x, i) => { if (x.status === 'sent') sent.push(i); });
-    save(campaignKey, { sent, savedAt: Date.now() });
+    const sentEmails = next.filter((x) => x.status === 'sent').map((x) => x.email);
+    save(campaignKey, { sentEmails, savedAt: Date.now() });
   }, [campaignKey]);
   const persistAuto = useCallback(() => save(autoKey, { running: auto.current.running, paused: auto.current.paused, idx: auto.current.idx, since: auto.current.since, waitingIndex: auto.current.waitingIndex, from, to, delay, rot }), [autoKey, from, to, delay, rot]);
 
   /* ---- load + persist ---- */
-  const loadServer = useCallback(() => {
-    // Never let a focus/remount sync overwrite an active local Auto-Scout queue.
-    if (auto.current.running) return;
-    api('/campaign/active').then((r) => {
+  const loadServer = useCallback((force = false) => {
+    // Never let a background focus/remount sync overwrite an active local Auto-Scout
+    // queue — `force` is only passed once, on mount, before Auto-Scout has been let
+    // to start, so the list is always loaded before anything can call it "running".
+    if (!force && auto.current.running) return Promise.resolve();
+    api('/templates').then((r) => { setTemplates(r.templates); setTplLimit(r.limit); }).catch(() => {}).finally(() => setTplLoading(false));
+    return api('/campaign/active').then((r) => {
       const serverItems = r.items || [];
       let savedSent = new Set();
       try {
         const saved = JSON.parse(localStorage.getItem(campaignKey) || '{}');
-        if (Array.isArray(saved.sent)) savedSent = new Set(saved.sent.map(Number));
+        if (Array.isArray(saved.sentEmails)) savedSent = new Set(saved.sentEmails);
       } catch {}
-      const merged = serverItems.map((x, i) => ({
+      const merged = serverItems.map((x) => ({
         ...x,
-        status: savedSent.has(i) || x.status === 'sent' ? 'sent' : 'pending',
+        status: x.status === 'sent' || savedSent.has(x.email) ? 'sent' : 'pending',
       }));
+      itemsRef.current = merged;
       setItems(merged);
       persistCampaign(merged);
       // Repair server-side status that was missed while the app/browser was suspended.
-      savedSent.forEach((i) => { if (serverItems[i]?.status !== 'sent') syncMark(i, 'sent'); });
+      merged.forEach((x, i) => { if (x.status === 'sent' && serverItems[i]?.status !== 'sent') syncMark(i, 'sent', x.email); });
       if (merged.length) setTo((t) => (t === 200 ? Math.max(merged.length, 1) : t));
-    }).catch(() => {});
-    api('/templates').then((r) => { setTemplates(r.templates); setTplLimit(r.limit); }).catch(() => {}).finally(() => setTplLoading(false));
-  }, [campaignKey, persistCampaign]);
+    }).catch(() => toast('Could not load your list. Pull down to retry.', 'error'));
+  }, [campaignKey, persistCampaign, toast]);
   useEffect(() => {
     const d = load('sc_draft', {}); const s = load('sc_settings', {});
     if (d.emailsRaw) setEmailsRaw(d.emailsRaw); if (d.urlsRaw) setUrlsRaw(d.urlsRaw);
     if (d.subject !== undefined) setSubject(d.subject); if (d.body !== undefined) setBody(d.body); if (d.multi) setMulti(true);
     if (s.lock) setLock(true); if (s.rot) setRot(s.rot); if (s.delay) setDelay(s.delay);
+    // Don't mark Auto-Scout "running" yet, even if it was running before a restart: the
+    // list hasn't loaded, so tick() would see an empty array, decide the campaign is
+    // "finished", and wipe this saved session. Stash what we'd restore and only apply
+    // it — through the resume card, with the person's own confirmation — once
+    // loadServer(true) below has actually populated the list.
+    let interrupted = null;
     try {
-      const campaign = JSON.parse(localStorage.getItem(campaignKey) || '{}');
-      // Only restore compact status data here. Full campaign content is fetched from the server.
-      // This keeps localStorage small even for very large campaigns.
-      if (Array.isArray(campaign.sent) && campaign.sent.length) {
-        const sent = new Set(campaign.sent.map(Number));
-        setItems((current) => current.map((x, i) => sent.has(i) ? { ...x, status: 'sent' } : x));
-      }
       const savedAuto = JSON.parse(localStorage.getItem(autoKey) || 'null');
       if (savedAuto?.running) {
-        auto.current.idx = Number(savedAuto.idx) || 0;
-        auto.current.since = Number(savedAuto.since) || 0;
-        auto.current.running = true;
-        auto.current.paused = !!savedAuto.paused;
-        auto.current.waitingIndex = Number.isInteger(savedAuto.waitingIndex) ? savedAuto.waitingIndex : null;
         if (savedAuto.from) setFrom(Number(savedAuto.from));
         if (savedAuto.to) setTo(Number(savedAuto.to));
         if (savedAuto.delay) setDelay(Number(savedAuto.delay));
         if (savedAuto.rot) setRot(savedAuto.rot);
-        setAutoOn(true); setPaused(!!savedAuto.paused);
+        interrupted = {
+          idx: Number(savedAuto.idx) || 0,
+          since: Number(savedAuto.since) || 0,
+          waitingIndex: Number.isInteger(savedAuto.waitingIndex) ? savedAuto.waitingIndex : null,
+        };
       }
     } catch {}
     try {
@@ -224,10 +230,7 @@ function Dashboard() {
       if (imp) { setEmailsRaw(imp.emails.join('\n')); if (imp.subject) setSubject(imp.subject); if (imp.body) setBody(imp.body); setSource('paste'); localStorage.removeItem('sc_import'); toast(`Imported ${imp.emails.length} emails`); }
     } catch {}
     setHydrated(true);
-    loadServer();
-    if (auto.current.running && !auto.current.paused) {
-      setTimeout(() => { if (auto.current.running) tick(); }, 0);
-    }
+    loadServer(true).then(() => { if (interrupted) setResume(interrupted); });
     const r = () => { if (!auto.current.running) loadServer(); }; window.addEventListener('sc:refresh', r);
     return () => {
       window.removeEventListener('sc:refresh', r);
@@ -461,10 +464,13 @@ function Dashboard() {
   }
 
   /* ---- open + auto-scout ---- */
-  function syncMark(i, status) {
+  function syncMark(i, status, email = itemsRef.current[i]?.email) {
     // Fire-and-forget: never reload or replace dashboard state because the user is
     // returning from Gmail. Local state is updated first; server sync is secondary.
-    api('/campaign/mark', { method: 'POST', body: { index: i, status } })
+    // Keyed by email (not list position), so a late or retried request can't land on
+    // the wrong contact once the list has been regenerated or reordered.
+    if (!email) return;
+    api('/campaign/mark', { method: 'POST', body: { index: i, email, status }, retries: 3 })
       .catch(() => { /* retry on a later server sync */ });
   }
   function openItem(i, { auto: isAuto = false } = {}) {
@@ -473,7 +479,7 @@ function Dashboard() {
     // the next item is released automatically only after Scoutforge detects that the
     // dashboard became active again. We never pre-mark future emails.
     if (isAuto) {
-      auto.current.waitingIndex = i;
+      setWaiting(i);
       auto.current.leftPage = false;
       auto.current.launchedAt = Date.now();
       clearTimeout(auto.current.timer);
@@ -497,7 +503,7 @@ function Dashboard() {
     auto.current.timer = null;
     auto.current.running = false;
     auto.current.paused = false;
-    auto.current.waitingIndex = null;
+    setWaiting(null);
     auto.current.leftPage = false;
     auto.current.launchedAt = 0;
     try { auto.current.wake?.release(); } catch {}
@@ -537,7 +543,7 @@ function Dashboard() {
     auto.current.since = 0;
     auto.current.running = true;
     auto.current.paused = false;
-    auto.current.waitingIndex = null;
+    setWaiting(null);
     setAutoOn(true);
     setPaused(false);
     persistAuto();
@@ -545,7 +551,13 @@ function Dashboard() {
     // Awaiting wakeLock first can consume Android/Chrome's transient user activation,
     // causing the programmatic mailto link to be blocked instead of opening Gmail.
     tick();
-    try { auto.current.wake = await navigator.wakeLock?.request('screen'); } catch {}
+    try {
+      const wl = await navigator.wakeLock?.request('screen');
+      // The person may have tapped "stop" while this request was still pending;
+      // honor that instead of leaving a wake lock held forever with nothing to
+      // ever release it.
+      if (auto.current.running) auto.current.wake = wl; else wl?.release();
+    } catch {}
   }
   // Called automatically when the user returns from the external mail app.
   // A normal web page cannot securely inspect Gmail's Send button, so the reliable
@@ -554,19 +566,48 @@ function Dashboard() {
     if (!auto.current.running || auto.current.waitingIndex === null || !auto.current.leftPage) return;
     const i = auto.current.waitingIndex;
     const it = itemsRef.current[i];
-    if (!it) { auto.current.waitingIndex = null; auto.current.leftPage = false; persistAuto(); return; }
+    if (!it) { setWaiting(null); auto.current.leftPage = false; persistAuto(); return; }
     const wasPending = it.status === 'pending';
     const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
     itemsRef.current = next; setItems(next); persistCampaign(next);
     if (wasPending) syncMark(i, 'sent');
     auto.current.idx = i + 1;
-    auto.current.waitingIndex = null;
+    setWaiting(null);
     auto.current.leftPage = false;
     auto.current.launchedAt = 0;
     persistAuto();
     const d = Math.max(1, Number(cfgRef.current.delay) || 3);
     auto.current.timer = setTimeout(tick, d * 1000);
   }, [persistAuto, persistCampaign]);
+
+  // Shown once, right after a restart, instead of silently guessing. The person
+  // confirms whether the email that was open actually got sent before Auto-Scout
+  // resumes, so a crash can never produce a false "sent" status or skip a contact.
+  function continueAfterRestart(wasSent) {
+    const r = resume; setResume(null);
+    if (!r) return;
+    auto.current.running = true; auto.current.paused = false;
+    auto.current.idx = r.idx; auto.current.since = r.since;
+    auto.current.leftPage = false;
+    setWaiting(null);
+    setAutoOn(true); setPaused(false);
+    if (r.waitingIndex !== null) {
+      if (wasSent) {
+        const i = r.waitingIndex;
+        const it = itemsRef.current[i];
+        if (it && it.status !== 'sent') {
+          const next = itemsRef.current.map((x, k) => (k === i ? { ...x, status: 'sent' } : x));
+          itemsRef.current = next; setItems(next); persistCampaign(next);
+          syncMark(i, 'sent');
+        }
+        auto.current.idx = i + 1;
+      } else {
+        auto.current.idx = r.waitingIndex;
+      }
+    }
+    persistAuto();
+    tick();
+  }
 
   const resumeAuto = () => {
     auto.current.since = 0;
@@ -873,6 +914,16 @@ function Dashboard() {
 
           <div className="rounded-2xl border border-line p-4">
             <div className="flex items-center gap-3"><Toggle on={autoOn} onChange={(v) => (v ? startAuto() : stopAuto())} label="Auto-Scout" /><span className="text-lg font-bold">Auto-Scout</span></div>
+            {resume && (
+              <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">
+                <div className="font-semibold text-warn">Auto-Scout was interrupted</div>
+                <p className="mt-1 text-muted">{resume.waitingIndex !== null ? `The app restarted while email #${resume.waitingIndex + 1} was open. Did you send it?` : 'The app restarted. Continue where you left off?'}</p>
+                <div className="mt-2 flex gap-2">
+                  {resume.waitingIndex !== null && <button className="btn btn-primary px-4 py-2" onClick={() => continueAfterRestart(true)}>Sent it, continue</button>}
+                  <button className="btn btn-ghost px-4 py-2" onClick={() => continueAfterRestart(false)}>{resume.waitingIndex !== null ? 'Not sent, reopen' : 'Continue'}</button>
+                </div>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted">Delay:</span>
               {[2, 3, 5, 10].map((d) => <button key={d} disabled={lock} onClick={() => setDelay(d)} className={cx('rounded-lg px-3 py-1.5 font-semibold disabled:opacity-60', delay === d ? 'bg-accent/15 text-accent' : 'bg-surface text-muted')}>{d}s</button>)}
@@ -881,8 +932,8 @@ function Dashboard() {
             <div className="mt-3 flex items-center gap-2 text-sm"><span className="text-muted">Range:</span>
               <input type="number" min={1} disabled={lock} value={from} onChange={(e) => setFrom(Math.max(1, Number(e.target.value) || 1))} className="input w-20 px-2 py-1.5 text-center" /><span className="text-muted">to</span>
               <input type="number" min={1} disabled={lock} value={to} onChange={(e) => setTo(Math.max(1, Number(e.target.value) || 1))} className="input w-20 px-2 py-1.5 text-center" /></div>
-            {autoOn && !paused && auto.current.waitingIndex === null && <p className="mt-3 flex items-center gap-2 text-sm text-accent"><Spinner /> Auto-Scout is ready to open the next email.</p>}
-            {autoOn && !paused && auto.current.waitingIndex !== null && (
+            {autoOn && !paused && waitingIndex === null && <p className="mt-3 flex items-center gap-2 text-sm text-accent"><Spinner /> Auto-Scout is ready to open the next email.</p>}
+            {autoOn && !paused && waitingIndex !== null && (
               <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-accent"><Send className="h-4 w-4" /> Waiting for your return</div>
                 <p className="mt-1 text-muted">Finish the current email in Gmail and return to Scoutforge. Auto-Scout will detect your return and then continue with the next email.</p>

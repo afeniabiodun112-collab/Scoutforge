@@ -2,7 +2,11 @@ require('dotenv').config();
 const list = (v) => (v || '').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
 
 const isProd = process.env.NODE_ENV === 'production';
-const frontendUrl = (process.env.RENDER_EXTERNAL_URL || process.env.FRONTEND_URL || 'http://localhost:10000').replace(/\/$/, '');
+// An explicit FRONTEND_URL always wins: it's required for the split-deploy setup in
+// README.md (Cloudflare Pages frontend + Render API), where RENDER_EXTERNAL_URL would
+// otherwise point at the API's own Render URL instead of the real frontend. Single-service
+// deploys per DEPLOY.md don't set FRONTEND_URL, so they still fall back to RENDER_EXTERNAL_URL.
+const frontendUrl = (process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:10000').replace(/\/$/, '');
 
 if (isProd && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
   throw new Error('JWT_SECRET must be at least 32 characters');
@@ -24,7 +28,7 @@ module.exports = {
   limits: {
     trial: Number(process.env.TRIAL_DAILY_LIMIT) || 300,
     expired: Number(process.env.EXPIRED_DAILY_LIMIT) || 50,
-    elite: 999999, // unlimited — no env override needed
+    elite: Number(process.env.ELITE_DAILY_LIMIT) || 999999, // .env.example documents this; honor it instead of hardcoding
   },
   templateLimits: { trial: 2, expired: 2, elite: 20 },
   prices: {

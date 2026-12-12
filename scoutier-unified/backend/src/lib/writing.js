@@ -39,7 +39,10 @@ function grammarCheck(text = '') {
   apply(/[ \t]{2,}/g, ' ', 'Removed double spaces');
   apply(/ +([,.!?;:])/g, '$1', 'Removed space before punctuation');
   apply(/([,;:])(?=[A-Za-z])/g, '$1 ', 'Added space after punctuation');
-  apply(/\b(\w+)\s+\1\b/gi, '$1', 'Removed repeated words');
+  // Collapse accidental doubled words ("the the"), but leave the handful of words
+  // that can legitimately repeat in normal English ("had had", "that that") alone.
+  const LEGIT_REPEAT = new Set(['had', 'that']);
+  apply(/\b(\w+)\s+\1\b/gi, (m, w) => (LEGIT_REPEAT.has(w.toLowerCase()) ? m : w), 'Removed repeated words');
   apply(/\bi\b(?!['’])/g, 'I', 'Capitalised "I"');
   apply(/\b(teh|recieve|definately|seperate|occured|wich|adress|untill|thier|alot|buisness|beleive|freind|tommorow|accomodate|collegue|experiance|wierd|im|dont|cant)\b/gi,
     (m) => TYPOS[m.toLowerCase()] || m, 'Fixed common spelling mistakes');
@@ -56,7 +59,7 @@ const SWAPS = [
   ['I wanted to', ['I would love to', 'I\'d like to', 'I hoped to']],
   ['Let me know', ['Tell me', 'Feel free to reply', 'Just say the word']],
   ['Thanks', ['Thank you', 'Appreciate it', 'Many thanks']],
-  ['Hi ', ['Hello ', 'Hey ', 'Hi there, ']],
+  ['Hi ', ['Hello ', 'Hey ', 'Hey there, ']],
   ['quick question', ['short question', 'one quick thing', 'a brief question']],
   ['help', ['support', 'assist', 'work with']],
 ];
@@ -65,7 +68,10 @@ function rephrase(text = '', n = 3) {
   for (let i = 0; i < n; i++) {
     let out = text;
     for (const [from, alts] of SWAPS) {
-      const re = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      // Word-boundary guards only at the very edges of `from`, not around any space
+      // inside it, so "help" never matches inside "helpful" while multi-word phrases
+      // like "I came across" still match normally.
+      const re = new RegExp(`(?<![A-Za-z0-9_])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`, 'gi');
       out = out.replace(re, (m) => {
         const alt = alts[i % alts.length];
         return m[0] === m[0].toUpperCase() ? alt.charAt(0).toUpperCase() + alt.slice(1) : alt;

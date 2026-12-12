@@ -35,6 +35,9 @@ router.delete('/', wrap(async (req, res) => {
   await Promise.all([
     M.Campaign.deleteMany({ user: id }), M.Template.deleteMany({ user: id }), M.UploadHistory.deleteMany({ user: id }),
     M.Notification.deleteMany({ user: id }), M.ShareList.deleteMany({ $or: [{ from: id }, { to: id }] }),
+    // SentEmail rows hold other people's email addresses (the recipients this account
+    // emailed); deleting the account must not leave that data behind indefinitely.
+    M.SentEmail.deleteMany({ user: id }), M.Payment.deleteMany({ user: id }), M.Feedback.deleteMany({ user: id }),
     M.User.updateMany({ referredBy: id }, { $unset: { referredBy: 1 } }),
   ]);
   await M.User.deleteOne({ _id: id });

@@ -43,13 +43,18 @@ const Template = model('Template', new Schema({
   body: { type: String, maxlength: 2000, default: '' },
 }, { timestamps: true }));
 
-const UploadHistory = model('UploadHistory', new Schema({
+const uploadHistorySchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: 'User', index: true, required: true },
   source: { type: String, enum: ['paste', 'file', 'urls'], default: 'paste' },
   filename: String,
   count: Number,
   emails: [String],
-}, { timestamps: true }));
+}, { timestamps: true });
+// Each run stores up to 2000 emails with no cap on runs — on a shared free (M0) Atlas
+// tier that grows without bound. This is a history/undo convenience, not a permanent
+// record (SentEmail is), so let old runs expire automatically.
+uploadHistorySchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 });
+const UploadHistory = model('UploadHistory', uploadHistorySchema);
 
 // One row per (user, email) ever marked 'sent' — survives clearing/deleting campaigns,
 // so Verify can permanently exclude authors already emailed, even long after the
@@ -67,7 +72,10 @@ const Payment = model('Payment', new Schema({
   reference: { type: String, unique: true },
   interval: { type: String, enum: ['monthly', 'yearly'] },
   amount: Number, // NGN
-  status: { type: String, enum: ['pending', 'success', 'failed'], default: 'pending' },
+  // 'processing': Elite grant is underway (payment claimed, not yet confirmed saved) —
+  // distinct from 'success' so a crash between claiming the payment and actually
+  // granting Elite can still be retried instead of looking "already applied" forever.
+  status: { type: String, enum: ['pending', 'processing', 'success', 'failed'], default: 'pending' },
   paidAt: Date,
 }, { timestamps: true }));
 

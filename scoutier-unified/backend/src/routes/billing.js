@@ -12,16 +12,32 @@ async function paystack(path, opts = {}) {
   return r.json();
 }
 
-// Idempotent: safe to call from both /verify and the webhook
+// Idempotent: safe to call from both /verify and the webhook.
+//
+// Two-phase on purpose: claim the payment ('pending' -> 'processing') BEFORE granting
+// Elite, and only mark it 'success' AFTER the grant is saved. The old version marked
+// 'success' first and granted Elite after — a crash in between meant the customer had
+// paid, got no Elite, and every retry saw status 'success' and silently did nothing.
+// A payment stuck in 'processing' (a genuine mid-flight crash) is still re-claimable
+// once it's a couple of minutes stale, so a retry can always finish the job.
 async function applySuccess(paymentId) {
-  const p = await Payment.findOneAndUpdate({ _id: paymentId, status: { $ne: 'success' } }, { $set: { status: 'success', paidAt: new Date() } }, { new: true });
-  if (!p) return false; // already applied
+  const staleBefore = new Date(Date.now() - 2 * 60 * 1000);
+  const p = await Payment.findOneAndUpdate(
+    { _id: paymentId, $or: [{ status: 'pending' }, { status: 'processing', updatedAt: { $lt: staleBefore } }] },
+    { $set: { status: 'processing' } },
+    { new: true },
+  );
+  if (!p) {
+    const existing = await Payment.findById(paymentId).select('status').lean();
+    return existing?.status === 'success';
+  }
   const user = await User.findById(p.user);
   const days = p.interval === 'yearly' ? 365 : 30;
   const start = user.eliteEndsAt && user.eliteEndsAt > new Date() ? user.eliteEndsAt : new Date();
   user.eliteEndsAt = new Date(start.getTime() + days * 86400000);
   user.hasPaidElite = true;
   await user.save();
+  await Payment.updateOne({ _id: paymentId }, { $set: { status: 'success', paidAt: new Date() } });
   await Notification.create({ user: user._id, title: 'Elite activated', body: `Your Elite plan is active until ${user.eliteEndsAt.toLocaleDateString('en-GB')}.` });
   await rewardReferrer(user);
   return true;

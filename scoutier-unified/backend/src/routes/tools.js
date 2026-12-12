@@ -9,18 +9,26 @@ const { cleanEmails, nameFromEmail, personalize, escapeRegex } = require('../lib
 const mailer = require('../lib/mailer');
 
 router.use(requireAuth);
-router.use(rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Slow down a little' } }));
+// Key by the signed-in account, not the IP: many mobile users share a single carrier
+// IP (CGNAT), so IP-based limiting could throttle one user for another's usage.
+router.use(rateLimit({
+  windowMs: 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'Slow down a little' },
+  keyGenerator: (req) => (req.user ? String(req.user._id) : req.ip),
+}));
 const txt = (v, max = 5000) => String(v || '').slice(0, max);
 
 // Free for all plans: check which email domains can receive mail
-const mxCache = new Map();
+const mxCache = new Map(); // domain -> { ok, expiresAt }
+const POSITIVE_TTL = 24 * 3600 * 1000; // a domain confirmed deliverable rarely changes
+const NEGATIVE_TTL = 10 * 60 * 1000;   // a "no" might just be a transient DNS hiccup — recheck soon
 async function domainOk(d) {
-  if (mxCache.has(d)) return mxCache.get(d);
+  const hit = mxCache.get(d);
+  if (hit && hit.expiresAt > Date.now()) return hit.ok;
   let ok = false;
   try { ok = (await dns.resolveMx(d)).length > 0; } catch {}
   if (!ok) { try { ok = (await dns.resolve4(d)).length > 0; } catch {} }
   if (mxCache.size > 5000) mxCache.clear();
-  mxCache.set(d, ok);
+  mxCache.set(d, { ok, expiresAt: Date.now() + (ok ? POSITIVE_TTL : NEGATIVE_TTL) });
   return ok;
 }
 router.post('/verify', wrap(async (req, res) => {

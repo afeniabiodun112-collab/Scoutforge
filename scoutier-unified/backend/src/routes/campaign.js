@@ -16,7 +16,10 @@ router.post('/generate', wrap(async (req, res) => {
   const u = req.user;
   rollover(u);
   const { subject = '', body = '', websites = {}, names = {}, variants, source = 'paste', filename } = req.body;
-  const cleaned = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 5000) : []);
+  // Capped well under Mongo's 16MB document limit: each item carries its own full
+  // subject/body (up to 200 + 2000 chars), so 5000 items could approach ~10MB and risk
+  // tipping over with larger names/websites or multi-byte characters.
+  const cleaned = cleanEmails(Array.isArray(req.body.emails) ? req.body.emails.slice(0, 2000) : []);
   if (!cleaned.length) return res.status(400).json({ error: 'Add at least one valid email address' });
 
   // Hard guard: never generate for an address this user has already emailed,
@@ -54,25 +57,46 @@ router.post('/generate', wrap(async (req, res) => {
     return { email, name: d.name, website: w, subject: personalize(v.subject, d), body: personalize(v.body, d), status: 'pending' };
   });
 
+  // Save the campaign before charging the daily quota. If the process restarts in
+  // between, the person loses nothing (worst case: a free regenerate); the old order
+  // could burn the quota for a campaign that never actually got saved, doubling the
+  // charge on the inevitable retry.
+  await Campaign.findOneAndUpdate({ user: u._id, kind: 'active' }, { $set: { items } }, { upsert: true, new: true, setDefaultsOnInsert: true });
   u.emailsToday += items.length;
   await u.save();
-  await Campaign.findOneAndUpdate({ user: u._id, kind: 'active' }, { $set: { items } }, { upsert: true, new: true, setDefaultsOnInsert: true });
   await UploadHistory.create({ user: u._id, source: ['paste', 'file', 'urls'].includes(source) ? source : 'paste', filename: filename ? String(filename).slice(0, 120) : undefined, count: emails.length, emails: emails.slice(0, 2000) });
   res.json({ items, user: publicUser(u), truncated: emails.length > list.length, limit, skipped });
 }));
 
-// Mark one row sent (opened) or back to pending (undo)
+// Mark one row sent (opened) or back to pending (undo).
+// Matched by email, not list position: once a list is regenerated or reordered, an
+// index from a late/retried request would otherwise land on whichever contact now
+// happens to sit at that position.
 router.post('/mark', wrap(async (req, res) => {
-  const index = Number(req.body.index);
+  const email = String(req.body.email || '').trim().toLowerCase();
   const status = req.body.status === 'pending' ? 'pending' : 'sent';
-  if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: 'Bad index' });
+  if (!email) return res.status(400).json({ error: 'Missing email' });
   const from = status === 'sent' ? 'pending' : 'sent';
-  const r = await Campaign.updateOne({ user: req.user._id, kind: 'active', [`items.${index}.status`]: from }, { $set: { [`items.${index}.status`]: status } });
-  if (r.modifiedCount && status === 'sent') {
-    await User.updateOne({ _id: req.user._id }, { $inc: { totalSent: 1 } });
-    const c = await Campaign.findOne({ user: req.user._id, kind: 'active' }, 'items.email').lean();
-    const email = c?.items?.[index]?.email;
-    if (email) await SentEmail.updateOne({ user: req.user._id, email }, { $set: { sentAt: new Date() } }, { upsert: true });
+  const r = await Campaign.updateOne(
+    { user: req.user._id, kind: 'active' },
+    { $set: { 'items.$[it].status': status } },
+    { arrayFilters: [{ 'it.email': email, 'it.status': from }] },
+  );
+  if (r.modifiedCount) {
+    if (status === 'sent') {
+      await Promise.all([
+        User.updateOne({ _id: req.user._id }, { $inc: { totalSent: 1 } }),
+        SentEmail.updateOne({ user: req.user._id, email }, { $set: { sentAt: new Date() } }, { upsert: true }),
+      ]);
+    } else {
+      // Undo must actually free the address again: decrement the counter and drop
+      // the permanent SentEmail record, otherwise this contact stays blocked from
+      // every future list forever even though nothing was ever sent to them.
+      await Promise.all([
+        User.updateOne({ _id: req.user._id, totalSent: { $gt: 0 } }, { $inc: { totalSent: -1 } }),
+        SentEmail.deleteOne({ user: req.user._id, email }),
+      ]);
+    }
   }
   const fresh = await User.findById(req.user._id);
   res.json({ user: publicUser(fresh) });

@@ -19,11 +19,23 @@ export default function Providers({ children }) {
   const [showInstall, setShowInstall] = useState(false);
 
   // ---- Auth ----
+  // Retries through a sleeping/restarting backend (Render free tier) instead of
+  // bouncing the person to /login the moment the first request fails.
   const refresh = useCallback(async () => {
     if (!getToken()) { setUser(null); setLoading(false); return null; }
-    try { const { user } = await api('/me'); setUser(user); return user; }
-    catch (e) { if (e.status === 401) { setToken(null); setUser(null); } return null; }
-    finally { setLoading(false); }
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const { user } = await api('/me');
+        setUser(user);
+        setLoading(false);
+        return user;
+      } catch (e) {
+        if (e.status === 401) { setToken(null); setUser(null); setLoading(false); return null; }
+        await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** attempt, 8000)));
+      }
+    }
+    setLoading(false);
+    return null;
   }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -49,16 +61,19 @@ export default function Providers({ children }) {
       // Show banner after a short delay so it doesn't flash on load
       setTimeout(() => setShowInstall(true), 3000);
     };
+    const onInstalled = () => { setInstallPrompt(null); setShowInstall(false); };
     window.addEventListener('beforeinstallprompt', handler);
-    window.addEventListener('appinstalled', () => { setInstallPrompt(null); setShowInstall(false); });
-    return () => window.removeEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
   }, []);
 
-  // ---- CRITICAL: prevent page reload when switching tabs / returning to app ----
-  // The Page Visibility API fires when the user switches back. We block Next.js
-  // router prefetch refreshes by intercepting the visibility event and doing
-  // nothing — the SW already has a fresh cache. We also store Auto-Scout state
-  // in a ref (not React state) in the dashboard so React re-renders don't kill it.
+  // Refresh user stats in the background when the tab becomes visible again.
+  // This does NOT, and cannot, stop the OS/browser from killing the page while
+  // another app (e.g. Gmail) is in the foreground — Auto-Scout's own state lives
+  // in a ref plus localStorage in the dashboard so it can be resumed after that.
   useEffect(() => {
     const handler = () => {
       if (document.visibilityState === 'visible') {

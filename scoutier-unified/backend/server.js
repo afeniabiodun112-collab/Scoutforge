@@ -59,10 +59,11 @@ app.use(express.static(STATIC, { maxAge: '1y', index: false }));
 // Any non-API GET that misses the static middleware gets routed here.
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) return next();
-  // Try /path/index.html first (trailingSlash: true in next.config)
-  const html = path.join(STATIC, req.path, 'index.html');
-  res.sendFile(html, (err) => {
-    if (err) res.sendFile(path.join(STATIC, '404', 'index.html'), (err2) => {
+  // Pass `root` instead of joining an absolute path ourselves: sendFile then resolves
+  // and rejects any request whose path (after decoding "..", etc.) would escape STATIC,
+  // rather than silently joining it into a path that could read files outside `public`.
+  res.sendFile(path.join(req.path, 'index.html'), { root: STATIC }, (err) => {
+    if (err) res.sendFile(path.join('404', 'index.html'), { root: STATIC }, (err2) => {
       if (err2) res.status(404).send('Not found');
     });
   });
@@ -77,9 +78,34 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-mongoose.connect(cfg.mongoUri, { serverSelectionTimeoutMS: 15000 })
-  .then(() => {
-    console.log('MongoDB connected');
-    app.listen(cfg.port, () => console.log(`Scoutforge listening on port ${cfg.port}`));
-  })
-  .catch((e) => { console.error('MongoDB connection failed:', e.message); process.exit(1); });
+let server;
+async function start() {
+  // Retry the initial connection instead of exiting on the first hiccup — Atlas and
+  // the platform's own networking can both be slow to come up right after a deploy
+  // or a cold start, and a hard exit there just causes a crash-loop.
+  for (let attempt = 1; ; attempt++) {
+    try { await mongoose.connect(cfg.mongoUri, { serverSelectionTimeoutMS: 15000 }); break; }
+    catch (e) {
+      console.error(`MongoDB connect failed (try ${attempt}):`, e.message);
+      if (attempt >= 5) process.exit(1);
+      await new Promise((r) => setTimeout(r, 3000 * attempt));
+    }
+  }
+  console.log('MongoDB connected');
+  server = app.listen(cfg.port, () => console.log(`Scoutforge listening on port ${cfg.port}`));
+  // Node's default keepAliveTimeout (5s) is shorter than the platform's own proxy
+  // timeout, which races the proxy into reusing a connection the server already
+  // closed — the random 502s this produces look like server instability but are
+  // really just a timeout mismatch.
+  server.keepAliveTimeout = 120000;
+  server.headersTimeout = 125000;
+}
+start();
+
+process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
+process.on('SIGTERM', () => {
+  // Belt-and-braces: force an exit if a clean shutdown hangs (e.g. on a stuck query).
+  setTimeout(() => process.exit(0), 10000).unref();
+  if (!server) return process.exit(0);
+  server.close(() => mongoose.connection.close().finally(() => process.exit(0)));
+});
